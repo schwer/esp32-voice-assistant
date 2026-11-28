@@ -68,6 +68,15 @@ esp_err_t settings_set_battery_saver(bool on);
 bool settings_get_open_wifi(void);
 esp_err_t settings_set_open_wifi(bool on);
 
+/** Quiet at night: no status announcements between from_hour and to_hour (local time).
+ *  Alarms, timers, the intercom and answers to "Jarvis" still speak. Default on, 22-7. */
+bool settings_get_quiet(void);
+int settings_get_quiet_from(void);
+int settings_get_quiet_to(void);
+esp_err_t settings_set_quiet(bool on, int from_hour, int to_hour);
+/** True now, if quiet hours are on and the clock is set. */
+bool settings_quiet_now(void);
+
 /** Spoken status messages ("I need Wi-Fi", "Settings saved", ...). Default on. */
 bool settings_get_spoken_status(void);
 esp_err_t settings_set_spoken_status(bool on);

@@ -222,6 +222,7 @@ static void do_update(void)
     esp_err_t err = ota_install(update_progress);
     if (err == ESP_OK) {
         diag_set_status("update", "installed: restarting into the new version");
+        diag_note_restart("update installed");
         vTaskDelay(pdMS_TO_TICKS(500));
         esp_restart();
     }
@@ -570,6 +571,7 @@ void app_main(void)
     ESP_ERROR_CHECK(nvs_flash_init());
     ota_init();                                // is this a new version on trial?
     diag_init();                               // capture logs for the diagnostics page
+    diag_record_boot();                        // restart history: when and why
     diag_set_busy_check(gemini_in_use);        // the Gemini test waits its turn
     s_events = xQueueCreate(8, sizeof(app_event_t));
 
@@ -681,6 +683,7 @@ void app_main(void)
             check_battery();
             check_voicepack();
             check_update_outcome();
+            diag_boot_time_known();                    // once the clock is set
             static int mem_ticks;
             if (mem_ticks++ % 12 == 0) check_memory();      // once a minute
             if (device_free() && ota_take_install_request()) {

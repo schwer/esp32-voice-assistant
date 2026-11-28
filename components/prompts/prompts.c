@@ -242,7 +242,13 @@ void prompts_say_always(prompt_t p)
 
 void prompts_say(prompt_t p)
 {
-    if (settings_get_spoken_status()) prompts_say_always(p);
+    if (!settings_get_spoken_status()) return;
+    // Quiet at night: status announcements wait (an almost-empty battery still warns).
+    if (settings_quiet_now() && p != PROMPT_BATTERY_CRITICAL) {
+        ESP_LOGI(TAG, "kept quiet (night): %s", p < PROMPT_COUNT ? IDS[p] : "?");
+        return;
+    }
+    prompts_say_always(p);
 }
 
 void prompts_wake_ack(void)

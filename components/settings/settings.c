@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include "nvs.h"
 #include "esp_log.h"
 #include "sdkconfig.h"
@@ -17,8 +18,9 @@ static char s_model[SETTINGS_MODEL_MAX];
 static char s_voice[SETTINGS_VOICE_MAX];
 static char s_location[SETTINGS_LOCATION_MAX];
 static char s_style[SETTINGS_STYLE_MAX];
+static int s_quiet_from = 22, s_quiet_to = 7;
 static char s_lang[8];
-static bool s_fahrenheit, s_search = true, s_saver = true, s_open_wifi = true, s_barge = true, s_proactive = true;
+static bool s_fahrenheit, s_search = true, s_saver = true, s_open_wifi = true, s_quiet = true, s_barge = true, s_proactive = true;
 
 static void load(nvs_handle_t h, const char *key, char *buf, size_t len, const char *fallback)
 {
@@ -62,6 +64,13 @@ esp_err_t settings_init(void)
     uint8_t saver = 1;
     nvs_get_u8(h, "saver", &saver);
     s_saver = saver != 0;
+    uint8_t quiet = 1, qf = 22, qt = 7;
+    nvs_get_u8(h, "quiet", &quiet);
+    nvs_get_u8(h, "quiet_from", &qf);
+    nvs_get_u8(h, "quiet_to", &qt);
+    s_quiet = quiet != 0;
+    s_quiet_from = qf < 24 ? qf : 22;
+    s_quiet_to = qt < 24 ? qt : 7;
     uint8_t open_wifi = 1;
     nvs_get_u8(h, "open_wifi", &open_wifi);
     s_open_wifi = open_wifi != 0;
@@ -191,6 +200,36 @@ esp_err_t settings_set_battery_saver(bool on)
     esp_err_t err = save_u8("saver", on);
     if (err == ESP_OK) s_saver = on;
     return err;
+}
+
+bool settings_get_quiet(void) { return s_quiet; }
+int settings_get_quiet_from(void) { return s_quiet_from; }
+int settings_get_quiet_to(void) { return s_quiet_to; }
+
+esp_err_t settings_set_quiet(bool on, int from_hour, int to_hour)
+{
+    if (from_hour < 0 || from_hour > 23 || to_hour < 0 || to_hour > 23) return ESP_ERR_INVALID_ARG;
+    esp_err_t err = save_u8("quiet", on);
+    if (err == ESP_OK) err = save_u8("quiet_from", (uint8_t)from_hour);
+    if (err == ESP_OK) err = save_u8("quiet_to", (uint8_t)to_hour);
+    if (err == ESP_OK) {
+        s_quiet = on;
+        s_quiet_from = from_hour;
+        s_quiet_to = to_hour;
+    }
+    return err;
+}
+
+bool settings_quiet_now(void)
+{
+    if (!s_quiet || s_quiet_from == s_quiet_to) return false;
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    if (tm.tm_year <= 120) return false;              // clock not set yet: can't tell
+    int h = tm.tm_hour;
+    return s_quiet_from > s_quiet_to ? (h >= s_quiet_from || h < s_quiet_to)   // e.g. 22-7
+                                     : (h >= s_quiet_from && h < s_quiet_to);
 }
 
 bool settings_get_open_wifi(void) { return s_open_wifi; }

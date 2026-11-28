@@ -12,6 +12,13 @@ esp_err_t diag_init(void);
 /** Record a module's status, e.g. diag_set_status("audio", "not implemented"). */
 void diag_set_status(const char *module, const char *status);
 
+/** Record this start (and why the board restarted) in the restart history kept in NVS. */
+void diag_record_boot(void);
+/** Call once the clock is set: fills in this start's time. */
+void diag_boot_time_known(void);
+/** Before a deliberate restart: say why, so the history can show it ("update installed"). */
+void diag_note_restart(const char *why);
+
 /** Health snapshot (caller frees). Never contains secrets. */
 cJSON *diag_snapshot(void);
 

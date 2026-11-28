@@ -405,6 +405,17 @@ static esp_err_t get_root(httpd_req_t *req)
     if (settings_get_spoken_status()) SEND(req, " checked");
     SEND(req, "> Speak status messages</label>"
               "<p class=note>Say what the lights mean, e.g. \"I need Wi-Fi\" or \"Settings saved\".</p>");
+    {
+        char hours[160];
+        SEND(req, "<label class=check><input type=checkbox name=quiet value=1");
+        if (settings_get_quiet()) SEND(req, " checked");
+        snprintf(hours, sizeof(hours), "> Quiet at night, from <input type=number name=quiet_from min=0 max=23 value=%d "
+                 "style='width:4.5em'>:00 to <input type=number name=quiet_to min=0 max=23 value=%d style='width:4.5em'>:00</label>",
+                 settings_get_quiet_from(), settings_get_quiet_to());
+        SEND(req, hours);
+        SEND(req, "<p class=note>No status announcements (\"Ready\", Wi-Fi, battery low...) at night. Alarms, timers, "
+                  "the intercom and answers to \"Jarvis\" still speak, and so does an almost-empty battery.</p>");
+    }
 
     SEND(req, "<button type=submit>Save</button></form>");
 
@@ -595,6 +606,11 @@ static esp_err_t post_save(httpd_req_t *req)
         err |= settings_set_barge_in(barge);
         bool proactive = form_field(body, "proactive", val, sizeof(val)) && strcmp(val, "1") == 0;
         err |= settings_set_proactive(proactive);
+        bool quiet = form_field(body, "quiet", val, sizeof(val)) && strcmp(val, "1") == 0;
+        int qf = settings_get_quiet_from(), qt = settings_get_quiet_to();
+        if (form_field(body, "quiet_from", val, sizeof(val)) && val[0]) qf = atoi(val);
+        if (form_field(body, "quiet_to", val, sizeof(val)) && val[0]) qt = atoi(val);
+        err |= settings_set_quiet(quiet, qf, qt);
     }
     memset(body, 0, sizeof(body));
     memset(val, 0, sizeof(val));
@@ -1030,6 +1046,7 @@ static esp_err_t post_reboot(httpd_req_t *req)
 {
     if (!diag_action_allowed(req)) return forbid(req);
     ESP_LOGW(TAG, "reboot requested from diagnostics page");
+    diag_note_restart("Reboot button");
     cJSON *r = cJSON_CreateObject();
     cJSON_AddBoolToObject(r, "ok", true);
     cJSON_AddStringToObject(r, "message", "Rebooting... this page reconnects automatically.");

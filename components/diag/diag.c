@@ -20,6 +20,7 @@
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
 #include "settings.h"
+#include "nvs.h"
 #include "gemini_live.h"
 #include "gemini_proto.h"
 #include "freertos/semphr.h"
@@ -134,6 +135,91 @@ static const char *reset_reason(void)
     }
 }
 
+// ---- restart history: the last few starts and why, kept in NVS across restarts
+
+#define BOOTS 5
+
+void diag_note_restart(const char *why)
+{
+    nvs_handle_t h;
+    if (nvs_open("diag", NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_str(h, "why", why);
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+void diag_record_boot(void)
+{
+    nvs_handle_t h;
+    if (nvs_open("diag", NVS_READWRITE, &h) != ESP_OK) return;
+    for (int i = BOOTS - 1; i > 0; i--) {                 // shift older entries down
+        char kr[6], kt[6], pr[6], pt[6], r[96] = "";
+        size_t len = sizeof(r);
+        int64_t t = 0;
+        snprintf(kr, sizeof(kr), "rr%d", i); snprintf(kt, sizeof(kt), "rt%d", i);
+        snprintf(pr, sizeof(pr), "rr%d", i - 1); snprintf(pt, sizeof(pt), "rt%d", i - 1);
+        if (nvs_get_str(h, pr, r, &len) == ESP_OK) {
+            nvs_get_i64(h, pt, &t);
+            nvs_set_str(h, kr, r);
+            nvs_set_i64(h, kt, t);
+        }
+    }
+    char why[48] = "", r[96];
+    size_t len = sizeof(why);
+    nvs_get_str(h, "why", why, &len);
+    nvs_erase_key(h, "why");
+    esp_reset_reason_t rr = esp_reset_reason();
+    snprintf(r, sizeof(r), "%s%s%s%s", reset_reason(),
+             why[0] && rr == ESP_RST_SW ? " (" : "", rr == ESP_RST_SW ? why : "", why[0] && rr == ESP_RST_SW ? ")" : "");
+    nvs_set_str(h, "rr0", r);
+    nvs_set_i64(h, "rt0", 0);                             // time filled in once the clock is set
+    nvs_commit(h);
+    nvs_close(h);
+    ESP_LOGW(TAG, "started: %s", r);
+}
+
+void diag_boot_time_known(void)
+{
+    static bool done;
+    if (done) return;
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    if (tm.tm_year <= 120) return;
+    done = true;
+    nvs_handle_t h;
+    if (nvs_open("diag", NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_i64(h, "rt0", (int64_t)(now - esp_timer_get_time() / 1000000));
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+static void restart_history(char *buf, size_t len)
+{
+    buf[0] = 0;
+    nvs_handle_t h;
+    if (nvs_open("diag", NVS_READONLY, &h) != ESP_OK) return;
+    for (int i = 0; i < BOOTS; i++) {
+        char kr[6], kt[6], r[96];
+        size_t l = sizeof(r);
+        int64_t t = 0;
+        snprintf(kr, sizeof(kr), "rr%d", i);
+        snprintf(kt, sizeof(kt), "rt%d", i);
+        if (nvs_get_str(h, kr, r, &l) != ESP_OK) break;
+        nvs_get_i64(h, kt, &t);
+        char when[24] = "time unknown";
+        if (t > 1600000000) {
+            time_t tt = (time_t)t;
+            struct tm tm;
+            localtime_r(&tt, &tm);
+            strftime(when, sizeof(when), "%a %d %b %H:%M", &tm);
+        }
+        size_t used = strlen(buf);
+        snprintf(buf + used, len - used, "%s%s: %s", i ? "; " : "", when, r);
+    }
+    nvs_close(h);
+}
+
 static cJSON *add_obj(cJSON *parent, const char *name)
 {
     return cJSON_AddObjectToObject(parent, name);
@@ -166,6 +252,12 @@ cJSON *diag_snapshot(void)
     cJSON_AddStringToObject(dev, "mac", macs);
     cJSON_AddNumberToObject(dev, "uptime_s", (double)(esp_timer_get_time() / 1000000));
     cJSON_AddStringToObject(dev, "last_reset", reset_reason());
+    char *hist = malloc(640);
+    if (hist) {
+        restart_history(hist, 640);
+        cJSON_AddStringToObject(dev, "recent_restarts", hist[0] ? hist : "none recorded yet");
+        free(hist);
+    }
 
     // Memory
     cJSON *mem = add_obj(root, "memory");
