@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Audio maths: resampler, mu-law, speaker processing, trimming, take check.
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include "dsp.h"
@@ -236,6 +237,28 @@ static void adpcm_survives_extremes(void)
     CHECK(s.index >= 0 && s.index <= 88);
 }
 
+static void voice_features_follow_loudness_and_pitch(void)
+{
+    static int16_t low[1024], high[1024], quiet[1024], silence[256];
+    for (int i = 0; i < 1024; i++) {
+        low[i] = (int16_t)(12000 * sin(2 * 3.14159265358979 * 120 * i / 16000.0));    // low voice
+        high[i] = (int16_t)(12000 * sin(2 * 3.14159265358979 * 900 * i / 16000.0));   // high / bright
+        quiet[i] = (int16_t)(200 * sin(2 * 3.14159265358979 * 120 * i / 16000.0));    // barely audible
+    }
+    float l1, p1, l2, p2, l3, p3, l4, p4;
+    dsp_voice_features(low, 1024, &l1, &p1);
+    dsp_voice_features(high, 1024, &l2, &p2);
+    dsp_voice_features(quiet, 1024, &l3, &p3);
+    dsp_voice_features(silence, 256, &l4, &p4);
+    CHECK(l1 > 0.7f && l2 > 0.7f);                 // loud
+    CHECK(l3 < 0.2f);                              // quiet is dim
+    CHECK(l4 == 0 && p4 == 0);                     // silence: dark, no pitch
+    CHECK(p2 > p1 + 0.5f);                         // higher voice -> "cooler"
+    CHECK(p1 >= 0 && p1 <= 1 && p2 >= 0 && p2 <= 1 && l1 <= 1);
+    dsp_voice_features(NULL, 0, &l4, &p4);
+    CHECK(l4 == 0 && p4 == 0);
+}
+
 int main(void)
 {
     RUN(resampler_produces_two_thirds);
@@ -246,6 +269,7 @@ int main(void)
     RUN(adpcm_matches_the_python_encoder_byte_for_byte);
     RUN(adpcm_decodes_in_chunks_like_one_block);
     RUN(adpcm_survives_extremes);
+    RUN(voice_features_follow_loudness_and_pitch);
     RUN(speakerize_sets_loudness_and_limits_peaks);
     RUN(speakerize_removes_bass_the_speaker_cannot_play);
     RUN(tidy_trims_silence_and_fades);

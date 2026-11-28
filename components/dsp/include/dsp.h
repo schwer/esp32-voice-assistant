@@ -29,6 +29,13 @@ uint8_t dsp_ulaw_encode(int16_t pcm);
 int16_t dsp_ulaw_decode(uint8_t u);
 
 /**
+ * How a slice of speech sounds, for the light ring: loudness 0..1 (-45 dBFS -> 0,
+ * -12 dBFS -> 1) and a rough pitch 0..1 from the zero-crossing rate (low voice -> 0,
+ * high or bright -> 1). Cheap enough to run on every 16 ms of playback.
+ */
+void dsp_voice_features(const int16_t *pcm, size_t n, float *loudness, float *pitch);
+
+/**
  * IMA ADPCM, 4 bits per sample (two per byte, first sample in the low nibble), one
  * continuous stream starting from predictor 0, step index 0. Used for the built-in
  * voice clips; tools/adpcm.py encodes exactly the same way.

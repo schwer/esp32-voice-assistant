@@ -38,6 +38,8 @@ bool audio_is_playing(void);
 void audio_wait_idle(int timeout_ms);
 /** Output volume 0-100. */
 void audio_set_volume(int volume);
+/** Loudness and rough pitch (0..1) of the speech being heard right now; false if none. */
+bool audio_voice_now(float *loudness, float *pitch);
 /** How the last speech played (gaps and why), for diagnostics. */
 const char *audio_playback_health(void);
 /** Drive an IO expander pin as an output (e.g. the microSD card's DAT3). */

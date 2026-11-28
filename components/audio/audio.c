@@ -100,6 +100,43 @@ static char s_health[128] = "nothing played yet";
 
 const char *audio_playback_health(void) { return s_health; }
 
+// Voice features for the light ring, per 16 ms slice, stamped with when the slice is
+// actually heard (the DMA plays ~90 ms after we write), so the lights follow the sound.
+#define VOICE_RING 64
+static struct { int64_t t; uint8_t loud, pitch; } s_voice[VOICE_RING];
+static volatile unsigned s_voice_head;
+
+static void note_voice(const int16_t *pcm, size_t samples, int64_t start_us)
+{
+    for (size_t off = 0; off < samples; off += 256) {
+        size_t n = samples - off < 256 ? samples - off : 256;
+        float l, p;
+        dsp_voice_features(pcm + off, n, &l, &p);
+        unsigned i = s_voice_head % VOICE_RING;
+        s_voice[i].t = start_us + (int64_t)off * 1000000 / 16000;
+        s_voice[i].loud = (uint8_t)(l * 255);
+        s_voice[i].pitch = (uint8_t)(p * 255);
+        s_voice_head++;
+    }
+}
+
+bool audio_voice_now(float *loudness, float *pitch)
+{
+    int64_t now = esp_timer_get_time();
+    unsigned head = s_voice_head;
+    for (unsigned k = 1; k <= VOICE_RING && k <= head; k++) {      // newest first
+        unsigned i = (head - k) % VOICE_RING;
+        if (s_voice[i].t <= now) {
+            if (now - s_voice[i].t > 60000) break;               // nothing playing now
+            *loudness = s_voice[i].loud / 255.0f;
+            *pitch = s_voice[i].pitch / 255.0f;
+            return true;
+        }
+    }
+    *loudness = *pitch = 0;
+    return false;
+}
+
 static void play_task(void *arg)
 {
     uint8_t *chunk = heap_caps_malloc(CHUNK_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
@@ -157,6 +194,8 @@ static void play_task(void *arg)
         }
         dry = false;
         n &= ~(size_t)1;                               // whole samples only
+        int64_t heard = esp_timer_get_time();
+        note_voice((const int16_t *)chunk, n / 2, next_due > heard ? next_due : heard);
         esp_codec_dev_write(s_spk, chunk, (int)n);
         last_audio = xTaskGetTickCount();
         // Writing blocks while the DMA is full, so after a write ~90 ms (the DMA) is queued.

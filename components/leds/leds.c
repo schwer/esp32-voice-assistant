@@ -9,6 +9,7 @@
 #include "freertos/idf_additions.h"
 #include "led_strip.h"
 #include "board.h"
+#include "audio.h"
 #include "leds.h"
 
 static const char *TAG = "leds";
@@ -34,7 +35,7 @@ static const struct { const char *name, *desc; } STATES[LEDS_STATE_COUNT] = {
     [LEDS_CONNECTING]   = { "connecting",   "Blue pulse: starting up or connecting" },
     [LEDS_LISTENING]    = { "listening",    "Rainbow cycle: ready for your voice" },
     [LEDS_THINKING]     = { "thinking",     "Purple spinner: working on your request" },
-    [LEDS_SPEAKING]     = { "speaking",     "Soft white glow: assistant is talking" },
+    [LEDS_SPEAKING]     = { "speaking",     "White glow that follows Jarvis's voice: brighter when he's louder, warmer when his voice is lower" },
     [LEDS_SETUP_NEEDED] = { "setup_needed", "Amber blink every few seconds: Wi-Fi or API key missing" },
     [LEDS_REMINDER]     = { "reminder",     "Amber breathing: a reminder is due" },
     [LEDS_ERROR]        = { "error",        "3 red blinks: something went wrong (see diagnostics)" },
@@ -124,8 +125,17 @@ static bool draw_state(leds_state_t st, float t)
         spinner(t, 0.8f, 0.6f, 0.1f, 1.0f);
         return true;
     case LEDS_SPEAKING: {
-        float v = 0.55f + 0.25f * sinf(t * 2.0f * (float)M_PI / 2.0f);
-        fill(v, v, v * 0.9f);
+        // Follow Jarvis's voice: brightness with loudness (fast rise, gentle fall), colour
+        // from warm (low voice) to cool white (high). A soft glow while he's quiet.
+        static float env, warmth = 0.5f;
+        float loud, pitch;
+        bool voice = audio_voice_now(&loud, &pitch);
+        float target = voice ? loud : 0;
+        env += (target - env) * (target > env ? 0.6f : 0.18f);
+        if (voice && loud > 0.15f) warmth += (pitch - warmth) * 0.25f;
+        float v = 0.12f + 0.88f * env;
+        float r = 1.0f - 0.15f * warmth, g = 0.78f + 0.16f * warmth, b = 0.50f + 0.50f * warmth;
+        fill(v * r, v * g, v * b);
         return true;
     }
     case LEDS_SETUP_NEEDED: {

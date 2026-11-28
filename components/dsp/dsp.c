@@ -63,6 +63,28 @@ int16_t dsp_ulaw_decode(uint8_t u)
     return (int16_t)(sign ? -v : v);
 }
 
+// ---------------------------------------------------------------- voice features (light ring)
+
+void dsp_voice_features(const int16_t *pcm, size_t n, float *loudness, float *pitch)
+{
+    *loudness = 0;
+    *pitch = 0;
+    if (!n) return;
+    double sum = 0;
+    size_t crossings = 0;
+    for (size_t i = 0; i < n; i++) {
+        sum += (double)pcm[i] * pcm[i];
+        if (i && ((pcm[i] >= 0) != (pcm[i - 1] >= 0))) crossings++;
+    }
+    double rms = sqrt(sum / n) / 32768.0;
+    float db = rms > 1e-6 ? 20.0f * log10f((float)rms) : -120.0f;
+    float l = (db + 45.0f) / 33.0f;                       // -45 dB -> 0, -12 dB -> 1
+    *loudness = l < 0 ? 0 : l > 1 ? 1 : l;
+    float zcr = (float)crossings / n;                     // 16 kHz: voiced speech ~0.01..0.12
+    float p = (zcr - 0.015f) / 0.10f;
+    *pitch = *loudness > 0 ? (p < 0 ? 0 : p > 1 ? 1 : p) : 0;
+}
+
 // ---------------------------------------------------------------- IMA ADPCM
 
 static const int16_t ADPCM_STEP[89] = {
