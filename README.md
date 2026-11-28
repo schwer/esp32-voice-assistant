@@ -41,6 +41,8 @@ There's no phone app and no cloud backend of your own.
 - **Intercom**: on the board's Intercom page (linked from Diagnostics), type a message and Jarvis
   announces it after a chime, in his Gemini voice. The last 10 are kept as audio, so **Say again**
   replays one instantly, even without Gemini. "Jarvis, what was the last message?" works too.
+- **Conversation transcripts**: with a microSD card, a text file per day in `jarvis/conversations/`
+  with what was said to Jarvis and his answers (speech he ignored isn't kept). Can be turned off.
 - **microSD card (optional)**: insert a FAT32 card and restart. New recordings (messages in
   Gemini's voice, intercom messages) go to a `jarvis` folder on it; recordings already in the board's
   memory keep working. The card is never formatted; Diagnostics > Storage shows its status.

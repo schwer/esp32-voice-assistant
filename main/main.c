@@ -32,6 +32,7 @@
 #include "ota.h"
 #include "intercom.h"
 #include "captive.h"
+#include "transcripts.h"
 #include "dsp.h"
 #include "esp_system.h"
 #include <stdlib.h>
@@ -106,6 +107,8 @@ static void on_transcript(const char *role, const char *text, void *ctx)
 {
     ESP_LOGI(TAG, "%s: %s", role, text);
     conversations_add_text(role, text);
+    if (strcmp(role, "user") == 0) transcripts_user(text);   // kept only if Jarvis answers it
+    else transcripts_assistant(text);
 }
 
 /** System instruction for each conversation: persona, today's date, tool guidance, memory. */
@@ -638,6 +641,8 @@ void app_main(void)
         if (aerr == ESP_OK) audio_expander_set(BOARD_EXP_SD_D3, true);
         storage_sd_init();
         diag_set_status("sd card", storage_sd_status());
+        transcripts_init();                    // conversation transcripts on the card (text)
+        diag_set_status("transcripts", transcripts_status());
         ESP_ERROR_CHECK(conversations_init());
         voicepack_set_gate(device_free);       // never record during a conversation
         voicepack_init();                      // use lines recorded in Gemini's voice, if any
@@ -668,14 +673,10 @@ void app_main(void)
     }
     diag_set_status("gemini", "idle");
 
-    // Speak only now that start-up is over. Mounting storage and loading the wake word
-    // models read a lot of flash, which stalls playback (the start-up message stuttered).
-    // Also, by now the message is in the selected Gemini voice, not the built-in one.
+    // Nothing is said at start-up (prompts_say stays silent for 2 minutes): the lights
+    // show the state. Only a manual software install announces itself afterwards.
     vTaskDelay(pdMS_TO_TICKS(300));            // let the microphone pipeline settle
-    leds_set(idle_state());                    // amber blink explains itself out loud
-    if (idle_state() == LEDS_OFF) {
-        prompts_say(PROMPT_READY);
-    }
+    leds_set(idle_state());
 
     for (;;) {
         app_event_t ev;
@@ -684,6 +685,7 @@ void app_main(void)
             check_voicepack();
             check_update_outcome();
             diag_boot_time_known();                    // once the clock is set
+            diag_set_status("transcripts", transcripts_status());
             static int mem_ticks;
             if (mem_ticks++ % 12 == 0) check_memory();      // once a minute
             if (device_free() && ota_take_install_request()) {
@@ -785,6 +787,7 @@ void app_main(void)
                 break;
             }
             conversations_session_begin();             // audio now flows to Gemini (buffered)
+            transcripts_begin();
             if (start_session(settings_get_search(), settings_get_proactive(), false) != ESP_OK) {
                 set_light(LEDS_ERROR, PROMPT_GEMINI_FAILED);
                 back_to_listening();
@@ -809,6 +812,7 @@ void app_main(void)
                 diag_set_status("interruptions", settings_get_barge_in() ? "on" : "off (setup page)");
             }
             gemini_live_stop();
+            transcripts_end();
             diag_set_status("gemini", "idle (last conversation ended normally)");
             ESP_LOGI(TAG, "conversation ended");
             back_to_listening();

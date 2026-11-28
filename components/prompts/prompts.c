@@ -5,6 +5,7 @@
 #include "freertos/task.h"
 #include "freertos/queue.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_attr.h"
 #include "audio.h"
 #include "settings.h"
@@ -240,9 +241,15 @@ void prompts_say_always(prompt_t p)
     xQueueSend(s_queue, &p, 0);          // drop if several are already waiting
 }
 
+#define STARTUP_SILENCE_US (120LL * 1000000)   // nothing said on its own right after a (re)start
+
 void prompts_say(prompt_t p)
 {
     if (!settings_get_spoken_status()) return;
+    if (esp_timer_get_time() < STARTUP_SILENCE_US) {
+        ESP_LOGI(TAG, "kept quiet (just started): %s", p < PROMPT_COUNT ? IDS[p] : "?");
+        return;
+    }
     // Quiet at night: status announcements wait (an almost-empty battery still warns).
     if (settings_quiet_now() && p != PROMPT_BATTERY_CRITICAL) {
         ESP_LOGI(TAG, "kept quiet (night): %s", p < PROMPT_COUNT ? IDS[p] : "?");

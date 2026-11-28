@@ -405,6 +405,11 @@ static esp_err_t get_root(httpd_req_t *req)
     if (settings_get_spoken_status()) SEND(req, " checked");
     SEND(req, "> Speak status messages</label>"
               "<p class=note>Say what the lights mean, e.g. \"I need Wi-Fi\" or \"Settings saved\".</p>");
+    SEND(req, "<label class=check><input type=checkbox name=transcripts value=1");
+    if (settings_get_transcripts()) SEND(req, " checked");
+    SEND(req, "> Save conversation transcripts on the microSD card</label>"
+              "<p class=note>A text file per day in <em>jarvis/conversations</em> on the card: what was said to Jarvis "
+              "and his answers (speech he ignored isn't kept). Anyone with the card can read them.</p>");
     {
         char hours[160];
         SEND(req, "<label class=check><input type=checkbox name=quiet value=1");
@@ -606,6 +611,8 @@ static esp_err_t post_save(httpd_req_t *req)
         err |= settings_set_barge_in(barge);
         bool proactive = form_field(body, "proactive", val, sizeof(val)) && strcmp(val, "1") == 0;
         err |= settings_set_proactive(proactive);
+        bool transcripts = form_field(body, "transcripts", val, sizeof(val)) && strcmp(val, "1") == 0;
+        err |= settings_set_transcripts(transcripts);
         bool quiet = form_field(body, "quiet", val, sizeof(val)) && strcmp(val, "1") == 0;
         int qf = settings_get_quiet_from(), qt = settings_get_quiet_to();
         if (form_field(body, "quiet_from", val, sizeof(val)) && val[0]) qf = atoi(val);

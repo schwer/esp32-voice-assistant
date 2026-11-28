@@ -20,7 +20,7 @@ static char s_location[SETTINGS_LOCATION_MAX];
 static char s_style[SETTINGS_STYLE_MAX];
 static int s_quiet_from = 22, s_quiet_to = 7;
 static char s_lang[8];
-static bool s_fahrenheit, s_search = true, s_saver = true, s_open_wifi = true, s_quiet = true, s_barge = true, s_proactive = true;
+static bool s_fahrenheit, s_search = true, s_saver = true, s_open_wifi = true, s_quiet = true, s_transcripts = true, s_barge = true, s_proactive = true;
 
 static void load(nvs_handle_t h, const char *key, char *buf, size_t len, const char *fallback)
 {
@@ -64,6 +64,9 @@ esp_err_t settings_init(void)
     uint8_t saver = 1;
     nvs_get_u8(h, "saver", &saver);
     s_saver = saver != 0;
+    uint8_t transcripts = 1;
+    nvs_get_u8(h, "transcripts", &transcripts);
+    s_transcripts = transcripts != 0;
     uint8_t quiet = 1, qf = 22, qt = 7;
     nvs_get_u8(h, "quiet", &quiet);
     nvs_get_u8(h, "quiet_from", &qf);
@@ -199,6 +202,14 @@ esp_err_t settings_set_battery_saver(bool on)
 {
     esp_err_t err = save_u8("saver", on);
     if (err == ESP_OK) s_saver = on;
+    return err;
+}
+
+bool settings_get_transcripts(void) { return s_transcripts; }
+esp_err_t settings_set_transcripts(bool on)
+{
+    esp_err_t err = save_u8("transcripts", on);
+    if (err == ESP_OK) s_transcripts = on;
     return err;
 }
 

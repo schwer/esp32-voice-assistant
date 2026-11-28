@@ -77,6 +77,10 @@ esp_err_t settings_set_quiet(bool on, int from_hour, int to_hour);
 /** True now, if quiet hours are on and the clock is set. */
 bool settings_quiet_now(void);
 
+/** Keep text transcripts of conversations on the microSD card. Default on. */
+bool settings_get_transcripts(void);
+esp_err_t settings_set_transcripts(bool on);
+
 /** Spoken status messages ("I need Wi-Fi", "Settings saved", ...). Default on. */
 bool settings_get_spoken_status(void);
 esp_err_t settings_set_spoken_status(bool on);
