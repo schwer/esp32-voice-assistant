@@ -409,9 +409,59 @@ static void on_ring(bool ringing, clock_ring_t kind, const char *label)
     post(ringing ? EV_RING_START : EV_RING_STOP);
 }
 
+// Speech said after "Yes?" while Wi-Fi wakes up and the Gemini session opens: kept here
+// (up to 10 s, PSRAM) and handed to the session once it exists, so the first words
+// aren't lost.
+#define WAIT_SAMPLES (16000 * 10)
+static int16_t *s_wait_buf;
+static volatile size_t s_wait_len;
+static volatile bool s_capturing;
+static portMUX_TYPE s_wait_mux = portMUX_INITIALIZER_UNLOCKED;
+static volatile bool s_wait_speech;
+
 static void on_audio(const int16_t *pcm, size_t samples, bool speech, void *ctx)
 {
+    if (s_capturing && s_wait_buf) {                // no session yet: keep it for later
+        portENTER_CRITICAL(&s_wait_mux);
+        size_t n = WAIT_SAMPLES - s_wait_len < samples ? WAIT_SAMPLES - s_wait_len : samples;
+        memcpy(s_wait_buf + s_wait_len, pcm, n * sizeof(int16_t));
+        s_wait_len += n;
+        s_wait_speech |= speech;
+        portEXIT_CRITICAL(&s_wait_mux);
+        return;
+    }
     gemini_live_send_audio(pcm, samples, speech);   // the client tracks the idle timeout
+}
+
+static void capture_start(void)
+{
+    if (!s_wait_buf) s_wait_buf = heap_caps_malloc(WAIT_SAMPLES * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+    s_wait_len = 0;
+    s_wait_speech = false;
+    s_capturing = s_wait_buf != NULL;
+}
+
+/** The session exists now: pass on what was said while it opened. */
+static void capture_flush(void)
+{
+    // Pass on what was kept, oldest first, while new audio keeps arriving behind it;
+    // only switch to live audio once it has all been handed over (keeps the order).
+    size_t off = 0;
+    for (;;) {
+        portENTER_CRITICAL(&s_wait_mux);
+        size_t len = s_wait_len;
+        if (off >= len) {
+            s_capturing = false;                    // from now on, straight to the session
+            s_wait_len = 0;
+            portEXIT_CRITICAL(&s_wait_mux);
+            break;
+        }
+        portEXIT_CRITICAL(&s_wait_mux);
+        size_t n = len - off < 512 ? len - off : 512;
+        gemini_live_send_audio(s_wait_buf + off, n, s_wait_speech);
+        off += n;
+    }
+    if (off) ESP_LOGI(TAG, "passed on %.1f s said while connecting", off / 16000.0f);
 }
 
 /**
@@ -767,14 +817,19 @@ void app_main(void)
             s_in_conversation = true;
             wakeword_converse();                       // stop wake detection while we talk
             prompts_wake_ack();                        // "Yes?" / "I'm listening." / "How can I help?"
+            // Let it play out before the heavy work (Wi-Fi wake-up, TLS handshake), which
+            // made it stutter; what's said from now on is kept until the session is open.
+            audio_wait_idle(2500);
+            capture_start();
             leds_set(LEDS_CONNECTING);
             s_last_activity_us = esp_timer_get_time();
             wifi_expected = true;
             bool was_saving = s_wifi_saving;
             s_wifi_saving = false;                     // battery saver: Wi-Fi back on
-            // Speech is buffered meanwhile, so the user doesn't have to wait.
+            // Speech is kept meanwhile (capture_start), so the user doesn't have to wait.
             if (net_connect(was_saving ? 15000 : 8000) != ESP_OK) {
                 ESP_LOGW(TAG, "no Wi-Fi");
+                s_capturing = false;
                 set_light(LEDS_ERROR, PROMPT_NO_INTERNET);
                 back_to_listening();
                 break;
@@ -782,6 +837,7 @@ void app_main(void)
             was_online = true;
             net_power_save(false);                     // full-speed radio for smooth audio
             if (!settings_has_api_key()) {
+                s_capturing = false;
                 set_light(LEDS_SETUP_NEEDED, PROMPT_NEED_API_KEY);
                 back_to_listening();
                 offer_update_if_any();
@@ -790,9 +846,12 @@ void app_main(void)
             conversations_session_begin();             // audio now flows to Gemini (buffered)
             transcripts_begin();
             if (start_session(settings_get_search(), settings_get_proactive(), false) != ESP_OK) {
+                s_capturing = false;
                 set_light(LEDS_ERROR, PROMPT_GEMINI_FAILED);
                 back_to_listening();
                 offer_update_if_any();
+            } else {
+                capture_flush();                       // into the session's own buffer until it's ready
             }
             break;
         }
