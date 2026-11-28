@@ -363,3 +363,11 @@ def test_setup_page_never_sends_an_empty_chunk():
     direct = re.findall(r"httpd_resp_sendstr_chunk\((.*?)\)", src)
     assert all(arg.strip() in ("req, s", "req, NULL") for arg in direct), direct
     assert "s && s[0]" in src
+
+
+def test_setup_page_markup_is_not_built_in_fixed_buffers():
+    # snprintf'ing HTML into a fixed buffer cut the quiet-hours line off mid-tag, which
+    # pushed the rest of the setup page sideways. Markup goes out through SEND in parts.
+    src = (ROOT / "components/setup_web/setup_web.c").read_text()
+    for m in re.finditer(r"snprintf\([^;]*?;", src, re.S):
+        assert "<" not in m.group(0), "HTML built with snprintf:\n" + m.group(0)[:200]

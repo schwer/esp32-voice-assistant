@@ -411,13 +411,18 @@ static esp_err_t get_root(httpd_req_t *req)
               "<p class=note>A text file per day in <em>jarvis/conversations</em> on the card: what was said to Jarvis "
               "and his answers (speech he ignored isn't kept). Anyone with the card can read them.</p>");
     {
-        char hours[160];
+        // Sent in parts: a fixed buffer cut this line off once and broke the page layout.
+        char num[4];
         SEND(req, "<label class=check><input type=checkbox name=quiet value=1");
         if (settings_get_quiet()) SEND(req, " checked");
-        snprintf(hours, sizeof(hours), "> Quiet at night, from <input type=number name=quiet_from min=0 max=23 value=%d "
-                 "style='width:4.5em'>:00 to <input type=number name=quiet_to min=0 max=23 value=%d style='width:4.5em'>:00</label>",
-                 settings_get_quiet_from(), settings_get_quiet_to());
-        SEND(req, hours);
+        SEND(req, "> Quiet at night</label><div style='display:flex;align-items:center;gap:8px;margin-top:6px'>"
+                  "from <input type=number name=quiet_from min=0 max=23 style='width:5em' value=");
+        snprintf(num, sizeof(num), "%d", settings_get_quiet_from());
+        SEND(req, num);
+        SEND(req, "> :00 to <input type=number name=quiet_to min=0 max=23 style='width:5em' value=");
+        snprintf(num, sizeof(num), "%d", settings_get_quiet_to());
+        SEND(req, num);
+        SEND(req, "> :00</div>");
         SEND(req, "<p class=note>No status announcements (\"Ready\", Wi-Fi, battery low...) at night. Alarms, timers, "
                   "the intercom and answers to \"Jarvis\" still speak, and so does an almost-empty battery.</p>");
     }

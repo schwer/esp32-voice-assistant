@@ -4,6 +4,7 @@
 #include "freertos/task.h"
 #include "freertos/stream_buffer.h"
 #include "esp_log.h"
+#include "esp_attr.h"
 #include "esp_timer.h"
 #include "esp_pm.h"
 #include "esp_heap_caps.h"
@@ -103,7 +104,7 @@ const char *audio_playback_health(void) { return s_health; }
 // Voice features for the light ring, per 16 ms slice, stamped with when the slice is
 // actually heard (the DMA plays ~90 ms after we write), so the lights follow the sound.
 #define VOICE_RING 64
-static struct { int64_t t; uint8_t loud, pitch; } s_voice[VOICE_RING];
+EXT_RAM_BSS_ATTR static struct { int64_t t; uint8_t loud, pitch; } s_voice[VOICE_RING];   // PSRAM: internal RAM is scarce
 static volatile unsigned s_voice_head;
 
 static void note_voice(const int16_t *pcm, size_t samples, int64_t start_us)
