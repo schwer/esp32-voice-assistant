@@ -686,6 +686,7 @@ void app_main(void)
             check_update_outcome();
             diag_boot_time_known();                    // once the clock is set
             diag_set_status("transcripts", transcripts_status());
+            diag_set_status("speaker playback", audio_playback_health());
             static int mem_ticks;
             if (mem_ticks++ % 12 == 0) check_memory();      // once a minute
             if (device_free() && ota_take_install_request()) {

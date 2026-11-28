@@ -238,7 +238,8 @@ static void h_output_transcript(const char *t, void *ctx)
 
 static void h_interrupted(void *ctx)
 {
-    ESP_LOGI(TAG, "interrupted");
+    ESP_LOGW(TAG, "interrupted: Gemini heard speech while talking and stopped (if nobody spoke, that was "
+                  "its own voice coming back through the microphones)");
     audio_flush_playback();
 }
 

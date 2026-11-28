@@ -4,6 +4,7 @@
 #include "freertos/task.h"
 #include "freertos/stream_buffer.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_pm.h"
 #include "esp_heap_caps.h"
 #include "freertos/idf_additions.h"
@@ -91,11 +92,21 @@ static void prime_output(void)
     }
 }
 
+// Playback health, to explain stutters: per utterance, gaps where the speaker had
+// nothing to play, either because no audio was queued ("ran dry") or because this task
+// was held up ("held up": another task, flash access, ...).
+static struct { int dry, held; int64_t worst_us; } s_stats;
+static char s_health[128] = "nothing played yet";
+
+const char *audio_playback_health(void) { return s_health; }
+
 static void play_task(void *arg)
 {
     uint8_t *chunk = heap_caps_malloc(CHUNK_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
     assert(chunk);
     TickType_t last_audio = 0;
+    int64_t next_due = 0;                // when the speaker will run out of what we've written
+    bool dry = false;                    // the buffer went empty mid-utterance
 
     for (;;) {
         if (s_flush) {
@@ -112,7 +123,19 @@ static void play_task(void *arg)
             if (s_flush) continue;
         }
         size_t n = xStreamBufferReceive(s_play, chunk, CHUNK_BYTES, pdMS_TO_TICKS(100));
+        if (n == 0 && s_writing && esp_timer_get_time() < next_due + 200000) {
+            dry = true;                                // maybe just a pause: decide when audio resumes
+        }
         if (n == 0) {
+            if (s_writing && (s_stats.dry || s_stats.held)) {
+                snprintf(s_health, sizeof(s_health), "last speech had %d gap(s): %d ran dry, %d held up, longest %d ms",
+                         s_stats.dry + s_stats.held, s_stats.dry, s_stats.held, (int)(s_stats.worst_us / 1000));
+                ESP_LOGW(TAG, "playback: %s", s_health);
+            } else if (s_writing) {
+                strlcpy(s_health, "last speech played smoothly", sizeof(s_health));
+            }
+            memset(&s_stats, 0, sizeof(s_stats));
+            dry = false;
             s_writing = false;
             if (s_pa_on && xTaskGetTickCount() - last_audio > pdMS_TO_TICKS(PA_IDLE_OFF_MS)) {
                 set_pa(false);
@@ -123,10 +146,24 @@ static void play_task(void *arg)
         s_writing = true;
         if (!s_pa_on) {
             prime_output();                           // this chunk plays right after the priming
+            next_due = esp_timer_get_time() + 90000;  // the primed silence still queued in DMA
         }
+        int64_t now = esp_timer_get_time();
+        if (s_writing && now > next_due + 15000) {    // the speaker already ran out: a gap
+            int64_t gap = now - next_due;
+            if (dry) s_stats.dry++; else s_stats.held++;
+            if (gap > s_stats.worst_us) s_stats.worst_us = gap;
+            ESP_LOGW(TAG, "playback gap %d ms (%s)", (int)(gap / 1000), dry ? "ran dry: no audio queued" : "held up");
+        }
+        dry = false;
         n &= ~(size_t)1;                               // whole samples only
         esp_codec_dev_write(s_spk, chunk, (int)n);
         last_audio = xTaskGetTickCount();
+        // Writing blocks while the DMA is full, so after a write ~90 ms (the DMA) is queued.
+        int64_t after = esp_timer_get_time();
+        int64_t dur = (int64_t)(n / 2) * 1000000 / 16000;
+        next_due = (next_due > after ? next_due : after) + dur;
+        if (next_due > after + 90000) next_due = after + 90000;
     }
 }
 
