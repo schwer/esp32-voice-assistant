@@ -4,6 +4,7 @@
 #include "freertos/task.h"
 #include "freertos/stream_buffer.h"
 #include "esp_log.h"
+#include "esp_pm.h"
 #include "esp_heap_caps.h"
 #include "freertos/idf_additions.h"
 #include <math.h>
@@ -60,6 +61,36 @@ static void set_pa(bool on)
     s_pa_on = on;
 }
 
+// Starting to speak after a quiet spell: the amp powers up, the I2S DMA buffers are
+// empty and audio may still be arriving in small pieces, so the first syllable could
+// stutter. Prime first: full CPU speed, a small cushion of audio, then silence through
+// the codec so the DMA, amp and DAC have settled before the first real sample.
+#define START_CUSHION_BYTES (16000 * 2 * 200 / 1000)    // 200 ms queued (or the whole clip)
+#define START_SILENCE_MS    120
+
+static esp_pm_lock_handle_t s_pm_lock;
+
+static void prime_output(void)
+{
+    if (s_pm_lock) esp_pm_lock_acquire(s_pm_lock);      // full speed until the amp turns off again
+    // Wait for a cushion: 200 ms, or until nothing more is arriving (a short clip).
+    size_t last = 0;
+    int still = 0;
+    for (int i = 0; i < 15 && !s_flush; i++) {           // at most ~300 ms
+        size_t have = xStreamBufferBytesAvailable(s_play);
+        if (have >= START_CUSHION_BYTES) break;
+        still = have == last ? still + 1 : 0;
+        if (still >= 3) break;                           // 60 ms without more: it's all here
+        last = have;
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    set_pa(true);
+    static const int16_t silence[256] = {0};
+    for (int ms = 0; ms < START_SILENCE_MS; ms += 16) {  // 256 samples = 16 ms
+        esp_codec_dev_write(s_spk, (void *)silence, sizeof(silence));
+    }
+}
+
 static void play_task(void *arg)
 {
     uint8_t *chunk = heap_caps_malloc(CHUNK_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
@@ -85,13 +116,13 @@ static void play_task(void *arg)
             s_writing = false;
             if (s_pa_on && xTaskGetTickCount() - last_audio > pdMS_TO_TICKS(PA_IDLE_OFF_MS)) {
                 set_pa(false);
+                if (s_pm_lock) esp_pm_lock_release(s_pm_lock);
             }
             continue;
         }
         s_writing = true;
         if (!s_pa_on) {
-            set_pa(true);
-            vTaskDelay(pdMS_TO_TICKS(20));            // let the amp settle (avoid a click)
+            prime_output();                           // this chunk plays right after the priming
         }
         n &= ~(size_t)1;                               // whole samples only
         esp_codec_dev_write(s_spk, chunk, (int)n);
@@ -278,6 +309,7 @@ esp_err_t audio_init(void)
     s_play = storage ? xStreamBufferCreateStatic(PLAY_BUF_BYTES, 1, storage, &sb) : NULL;
     if (!s_play) return ESP_ERR_NO_MEM;
 
+    esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "audio_play", &s_pm_lock);   // stays NULL if PM is off
     // Stack in PSRAM: internal RAM is scarce, and this task never touches flash.
     if (xTaskCreatePinnedToCoreWithCaps(play_task, "audio_play", 4096, NULL, 7, NULL, 1,
                                         MALLOC_CAP_SPIRAM) != pdPASS) {
