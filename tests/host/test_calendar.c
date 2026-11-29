@@ -6,6 +6,7 @@
 #include "test.h"
 #include "calendar_logic.h"
 #include "ics_parse.h"
+#include "cal_link.h"
 
 static time_t at(int y, int mo, int d, int h, int mi)
 {
@@ -163,6 +164,39 @@ static void survives_junk(void)
     CHECK(ics_parse(nolf, sizeof(nolf) - 1, collect, &ev) == 1);
 }
 
+static void turns_pasted_links_into_feeds(void)
+{
+    char out[300];
+    bool pub;
+    // Google embed link (what "Integrate calendar" shows): the calendar's public feed.
+    CHECK(cal_link_to_feed("https://calendar.google.com/calendar/embed?src=jane.doe%40example.com&ctz=America%2FNew_York",
+                           out, sizeof(out), &pub) && pub);
+    CHECK(!strcmp(out, "https://calendar.google.com/calendar/ical/jane.doe%40example.com/public/basic.ics"));
+    // Several calendars embedded: the first one.
+    CHECK(cal_link_to_feed("https://calendar.google.com/calendar/embed?height=600&src=a%40example.com&src=b%40example.com",
+                           out, sizeof(out), &pub) && pub);
+    CHECK(strstr(out, "/ical/a%40example.com/public/basic.ics") != NULL);
+    // Share link: cid is the calendar id in base64 ("jane.doe@example.com").
+    CHECK(cal_link_to_feed("https://calendar.google.com/calendar/u/0?cid=amFuZS5kb2VAZXhhbXBsZS5jb20", out, sizeof(out), &pub) && pub);
+    CHECK(!strcmp(out, "https://calendar.google.com/calendar/ical/jane.doe%40example.com/public/basic.ics"));
+    // Group calendars: '#' and other characters are encoded in the path.
+    CHECK(cal_link_to_feed("https://calendar.google.com/calendar/embed?src=en.usa%23holiday%40group.v.calendar.google.com",
+                           out, sizeof(out), &pub) && pub);
+    CHECK(!strcmp(out, "https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics"));
+    // Secret iCal address and other feeds: unchanged.
+    const char *secret = "https://calendar.google.com/calendar/ical/jane%40example.com/private-abc123/basic.ics";
+    CHECK(cal_link_to_feed(secret, out, sizeof(out), &pub) && !pub && !strcmp(out, secret));
+    CHECK(cal_link_to_feed("https://outlook.office365.com/owa/calendar/x/y/calendar.ics", out, sizeof(out), &pub) && !pub);
+    CHECK(cal_link_to_feed("webcal://p01-caldav.icloud.com/published/2/abc", out, sizeof(out), &pub) &&
+          !strcmp(out, "https://p01-caldav.icloud.com/published/2/abc"));
+    // Not usable.
+    CHECK(!cal_link_to_feed("http://example.com/cal.ics", out, sizeof(out), &pub));
+    CHECK(!cal_link_to_feed("calendar.google.com/calendar/embed?src=x", out, sizeof(out), &pub));
+    char tiny[20];
+    CHECK(!cal_link_to_feed("https://calendar.google.com/calendar/embed?src=jane%40example.com", tiny, sizeof(tiny), &pub));
+    CHECK(cal_link_to_feed("https://calendar.google.com/calendar/u/0?cid=!!!", out, sizeof(out), &pub) && !pub);   // bad base64: unchanged
+}
+
 int main(void)
 {
     setenv("TZ", "EST5EDT,M3.2.0,M11.1.0", 1);
@@ -173,5 +207,6 @@ int main(void)
     RUN(every_two_weeks_and_until);
     RUN(reads_a_google_calendar_export);
     RUN(survives_junk);
+    RUN(turns_pasted_links_into_feeds);
     TEST_MAIN_END("calendar");
 }

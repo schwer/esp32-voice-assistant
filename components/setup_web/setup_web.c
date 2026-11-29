@@ -438,8 +438,9 @@ static esp_err_t get_root(httpd_req_t *req)
     SEND(req, "<form class=card method=post action=/calendar/subscriptions id=calendars>"
               "<h2 style='margin-top:0'>Subscribed calendars</h2><p class=note style='margin-top:0'>Read-only calendars "
               "Jarvis can tell you about and remind you of, updated every 30 minutes. In Google Calendar: Settings &rarr; "
-              "your calendar &rarr; <em>Secret address in iCal format</em>. Outlook, iCloud and any <em>.ics</em> link work "
-              "too. The link is kept on the board and never shown again in full.</p>");
+              "your calendar &rarr; <em>Secret address in iCal format</em> (works for private calendars). For a "
+              "<em>public</em> Google calendar, its embed or share link works too. Outlook, iCloud and any <em>.ics</em> "
+              "link also work. The link is kept on the board and never shown again in full.</p>");
     for (int i = 0; i < 3; i++) {
         const char *link = settings_get_ics(i);
         char n[2] = { (char)('0' + i), 0 };
@@ -462,7 +463,7 @@ static esp_err_t get_root(httpd_req_t *req)
             SEND(req, "<label for=ics");
             SEND(req, n);
             SEND(req, ">Calendar link</label><input type=password autocomplete=off spellcheck=false "
-                      "placeholder='https://calendar.google.com/calendar/ical/.../basic.ics' maxlength=299 name=ics");
+                      "placeholder='https://calendar.google.com/calendar/...' maxlength=299 name=ics");
             SEND(req, n);
             SEND(req, " id=ics");
             SEND(req, n);

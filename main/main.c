@@ -408,7 +408,7 @@ static bool device_free(void);
 // ---- Calendar reminders: announced when due (even at night: you asked for them), and
 // held back while Jarvis is busy (a conversation, an alarm...).
 #define REMINDER_QUEUE 4
-static char s_reminders[REMINDER_QUEUE][160];
+EXT_RAM_BSS_ATTR static char s_reminders[REMINDER_QUEUE][160];   // PSRAM: internal RAM is scarce
 static int s_n_reminders;
 
 static void on_reminder_due(const appointment_t *o)

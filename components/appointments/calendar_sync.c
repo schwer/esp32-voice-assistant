@@ -12,6 +12,7 @@
 #include "settings.h"
 #include "appointments.h"
 #include "ics_parse.h"
+#include "cal_link.h"
 #include "calendar_sync.h"
 
 static const char *TAG = "cal_sync";
@@ -49,11 +50,10 @@ static void keep(const ics_event_t *e, void *ctx)
 /** Download one calendar into a PSRAM buffer. Returns its length, or -1 (why in `err`). */
 static int fetch(const char *link, char **out, char *err, size_t err_len)
 {
-    char url[300];
-    // webcal:// is just https:// for calendars.
-    snprintf(url, sizeof(url), "%s%s", strncmp(link, "webcal://", 9) ? "" : "https://",
-             strncmp(link, "webcal://", 9) ? link : link + 9);
-    if (strncmp(url, "https://", 8) != 0) {
+    // webcal:// -> https://; Google embed/share links -> the calendar's public feed.
+    char url[600];
+    bool google_public;
+    if (!cal_link_to_feed(link, url, sizeof(url), &google_public)) {
         snprintf(err, err_len, "the link must start with https:// or webcal://");
         return -1;
     }
@@ -93,9 +93,14 @@ static int fetch(const char *link, char **out, char *err, size_t err_len)
                 snprintf(err, err_len, "out of memory");
             }
         } else {
-            snprintf(err, err_len, status == 404 ? "the link wasn't found (404): check it, or that the "
-                     "calendar is still shared" : status == 401 || status == 403 ? "access denied (%d): use the "
-                     "secret/private iCal link" : "the server answered HTTP %d", status);
+            if (google_public && (status == 404 || status == 403 || status == 401)) {
+                snprintf(err, err_len, "this Google calendar isn't public. Make it public (Settings > Access "
+                         "permissions) or paste its Secret address in iCal format instead");
+            } else {
+                snprintf(err, err_len, status == 404 ? "the link wasn't found (404): check it, or that the "
+                         "calendar is still shared" : status == 401 || status == 403 ? "access denied (%d): use the "
+                         "secret/private iCal link" : "the server answered HTTP %d", status);
+            }
         }
     } else {
         snprintf(err, err_len, "couldn't connect (check the link and Wi-Fi)");
@@ -120,7 +125,7 @@ static void sync_all(void)
             appointments_set_subscribed(i + 1, NULL, 0, "");
             continue;
         }
-        char err[120] = "", status[120];
+        char err[180] = "", status[200];
         char *text = NULL;
         int len = fetch(link, &text, err, sizeof(err));
         if (len < 0) {

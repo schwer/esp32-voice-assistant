@@ -6,6 +6,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "esp_log.h"
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "storage.h"
 #include "appointments.h"
@@ -20,10 +21,10 @@ static SemaphoreHandle_t s_lock;
 // Subscribed calendars (read-only, ids from 100000 up, rebuilt on every sync).
 static appointment_t *s_sub;
 static int s_n_sub;
-static char s_sub_status[3][120];
+EXT_RAM_BSS_ATTR static char s_sub_status[3][200];   // PSRAM: internal RAM is scarce
 // Reminders asked for on subscribed events: keyed by source, title and first start.
 #define OVERLAYS 50
-static struct { uint32_t key; int remind; } s_over[OVERLAYS];
+EXT_RAM_BSS_ATTR static struct { uint32_t key; int remind; } s_over[OVERLAYS];
 static int s_n_over;
 #define SUB_ID_BASE 100000
 
@@ -279,12 +280,12 @@ void appointments_set_subscribed_status(int source, const char *status)
 
 const char *appointments_subscribed_status(void)
 {
-    static char buf[400];
+    EXT_RAM_BSS_ATTR static char buf[640];
     buf[0] = 0;
     for (int i = 0; i < 3; i++) {
         if (!s_sub_status[i][0]) continue;
         size_t used = strlen(buf);
-        snprintf(buf + used, sizeof(buf) - used, "%scalendar %d: %s", used ? "; " : "", i + 1, s_sub_status[i]);
+        snprintf(buf + used, sizeof(buf) - used, "%scalendar %d: %.200s", used ? "; " : "", i + 1, s_sub_status[i]);
     }
     return buf;
 }
