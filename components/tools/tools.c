@@ -110,7 +110,42 @@ cJSON *tools_declarations(void)
              "goodbye or that they're done.",
              NULL, NULL, 0);
 
-    // TODO: appointment tools (add/list/update/delete_appointment, remember_note)
+    // Calendar
+    static const char *const add_req[] = { "title", "start" };
+    function(decls, "add_appointment",
+             "Add an appointment or event to the calendar on the board (kept across restarts).",
+             &props, add_req, 2);
+    param(props, "title", "STRING", "Short title, e.g. 'Dentist' or 'Mum's birthday'.");
+    param(props, "start", "STRING", "Local start: 'YYYY-MM-DD HH:MM' (24-hour), or 'YYYY-MM-DD' for all day.");
+    param(props, "end", "STRING", "Optional local end, same format.");
+    param(props, "repeat", "STRING", "none (default), daily, weekly, monthly or yearly.");
+    param(props, "person", "STRING", "Optional: whose appointment it is (a name). Omit for everyone.");
+    param(props, "notes", "STRING", "Optional short note: place, what to bring, etc.");
+
+    function(decls, "find_appointments",
+             "Look up calendar appointments in a date range, optionally by person or words in the title.",
+             &props, NULL, 0);
+    param(props, "from", "STRING", "Local start of the range, 'YYYY-MM-DD' (default today).");
+    param(props, "to", "STRING", "Local end of the range, 'YYYY-MM-DD' (inclusive; default two weeks on).");
+    param(props, "person", "STRING", "Only this person's (and everyone's) appointments.");
+    param(props, "query", "STRING", "Words to look for in the title or notes.");
+
+    static const char *const id_req[] = { "id" };
+    function(decls, "update_appointment",
+             "Change an appointment (by its id from find_appointments). Only give the fields that change.",
+             &props, id_req, 1);
+    param(props, "id", "INTEGER", "The appointment's id.");
+    param(props, "title", "STRING", "New title.");
+    param(props, "start", "STRING", "New local start, 'YYYY-MM-DD HH:MM' or 'YYYY-MM-DD'.");
+    param(props, "end", "STRING", "New local end.");
+    param(props, "repeat", "STRING", "none, daily, weekly, monthly or yearly.");
+    param(props, "person", "STRING", "Whose appointment it is.");
+    param(props, "notes", "STRING", "New note.");
+
+    function(decls, "delete_appointment",
+             "Delete an appointment (all its repeats), by its id from find_appointments.",
+             &props, id_req, 1);
+    param(props, "id", "INTEGER", "The appointment's id.");
 
     cJSON *tools = cJSON_CreateArray();
     cJSON *t = cJSON_CreateObject();
@@ -141,6 +176,14 @@ const char *tools_system_instruction(void)
         "health is an estimate from voltage.\n"
         "Weather: use get_weather. Without a place it uses the user's home location. Give the "
         "temperature as a whole number and mention rain or snow chances only when relevant.\n"
+        "Calendar: the calendar is on the board; your instructions list the next two weeks of it, with "
+        "alarms and timers, as \"Schedule\". For other dates or details use find_appointments.\n"
+        "- To add something, call add_appointment with local times in 24-hour form. If the day or time is "
+        "unclear, ask. Before adding, check the schedule for clashes and mention any.\n"
+        "- To move, change or cancel one, find it first (find_appointments) and use its id; if several "
+        "match, ask which. Confirm in one short sentence, saying dates the way people do (\"Wednesday at "
+        "half past two\"). Never read ids aloud.\n"
+        "- When asked what's on, summarise briefly in time order; for a whole week, group by day.\n"
         "Timers, alarms and stopwatch: these run on the board itself.\n"
         "- set_timer takes seconds: convert spoken durations (\"ten minutes\" = 600). Give a label "
         "only if the user named one.\n"
@@ -175,10 +218,137 @@ static const char *arg_str(const cJSON *args, const char *name)
     return cJSON_GetStringValue(cJSON_GetObjectItem(args, name));
 }
 
+// ---------- calendar
+
+static cJSON *cal_err(const char *msg)
+{
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "error", msg);
+    return r;
+}
+
+static cJSON *appt_json(const appointment_t *a)
+{
+    cJSON *o = cJSON_CreateObject();
+    char buf[24];
+    struct tm tm;
+    cJSON_AddNumberToObject(o, "id", a->id);
+    cJSON_AddStringToObject(o, "title", a->title);
+    localtime_r(&a->start, &tm);
+    strftime(buf, sizeof(buf), a->all_day ? "%Y-%m-%d" : "%Y-%m-%d %H:%M", &tm);
+    cJSON_AddStringToObject(o, "start", buf);
+    strftime(buf, sizeof(buf), "%A", &tm);
+    cJSON_AddStringToObject(o, "weekday", buf);
+    if (a->end > a->start) {
+        localtime_r(&a->end, &tm);
+        strftime(buf, sizeof(buf), a->all_day ? "%Y-%m-%d" : "%Y-%m-%d %H:%M", &tm);
+        cJSON_AddStringToObject(o, "end", buf);
+    }
+    if (a->all_day) cJSON_AddBoolToObject(o, "all_day", true);
+    if (a->repeat) cJSON_AddStringToObject(o, "repeat", cal_repeat_name(a->repeat));
+    if (a->person[0]) cJSON_AddStringToObject(o, "person", a->person);
+    if (a->notes[0]) cJSON_AddStringToObject(o, "notes", a->notes);
+    return o;
+}
+
+/** Apply the fields present in args to *a. Returns an error message, or NULL. */
+static const char *appt_fields(const cJSON *args, appointment_t *a)
+{
+    const char *s;
+    bool all_day;
+    time_t t;
+    if ((s = arg_str(args, "title")) && s[0]) strlcpy(a->title, s, sizeof(a->title));
+    if ((s = arg_str(args, "start")) && s[0]) {
+        if (!cal_parse_datetime(s, &t, &all_day)) return "Start must be 'YYYY-MM-DD HH:MM' or 'YYYY-MM-DD'.";
+        time_t dur = a->end > a->start ? a->end - a->start : 0;
+        a->start = t;
+        a->all_day = all_day;
+        a->end = dur ? t + dur : 0;                    // moving keeps the length
+    }
+    if ((s = arg_str(args, "end")) && s[0]) {
+        if (!cal_parse_datetime(s, &t, &all_day)) return "End must be 'YYYY-MM-DD HH:MM' or 'YYYY-MM-DD'.";
+        if (a->all_day && all_day) t += 86400;          // an all-day end date is inclusive
+        if (t <= a->start) return "The end must be after the start.";
+        a->end = t;
+    }
+    if ((s = arg_str(args, "repeat")) && !cal_parse_repeat(s, &a->repeat)) return "Repeat must be none, daily, weekly, monthly or yearly.";
+    if ((s = arg_str(args, "person"))) strlcpy(a->person, s, sizeof(a->person));
+    if ((s = arg_str(args, "notes"))) strlcpy(a->notes, s, sizeof(a->notes));
+    return NULL;
+}
+
+static bool clock_set(void)
+{
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    return tm.tm_year > 120;
+}
+
+static cJSON *calendar_tool(const char *name, const cJSON *args)
+{
+    if (!clock_set()) return cal_err("My clock isn't set yet (it needs Wi-Fi). Try again in a minute.");
+    if (!strcmp(name, "add_appointment")) {
+        appointment_t a = {0};
+        const char *e = appt_fields(args, &a);
+        if (e) return cal_err(e);
+        if (!a.title[0] || !a.start) return cal_err("An appointment needs a title and a start.");
+        if (appointments_add(&a) != ESP_OK) return cal_err("The calendar is full (200 entries).");
+        cJSON *r = appt_json(&a);
+        cJSON_AddBoolToObject(r, "added", true);
+        return r;
+    }
+    if (!strcmp(name, "update_appointment")) {
+        appointment_t a;
+        if (appointments_get(arg_int(args, "id"), &a) != ESP_OK) return cal_err("No appointment with that id; find it first.");
+        const char *e = appt_fields(args, &a);
+        if (e) return cal_err(e);
+        appointments_update(&a);
+        cJSON *r = appt_json(&a);
+        cJSON_AddBoolToObject(r, "updated", true);
+        return r;
+    }
+    if (!strcmp(name, "delete_appointment")) {
+        appointment_t a;
+        if (appointments_get(arg_int(args, "id"), &a) != ESP_OK) return cal_err("No appointment with that id; find it first.");
+        appointments_delete(a.id);
+        cJSON *r = appt_json(&a);
+        cJSON_AddBoolToObject(r, "deleted", true);
+        return r;
+    }
+    // find_appointments
+    time_t now = time(NULL), from, to;
+    bool all_day;
+    const char *s = arg_str(args, "from");
+    if (!s || !s[0] || !cal_parse_datetime(s, &from, &all_day)) {
+        struct tm tm;
+        localtime_r(&now, &tm);
+        tm.tm_hour = tm.tm_min = tm.tm_sec = 0;
+        tm.tm_isdst = -1;
+        from = mktime(&tm);                            // start of today
+    }
+    s = arg_str(args, "to");
+    if (s && s[0] && cal_parse_datetime(s, &to, &all_day)) to += all_day ? 86400 : 0;   // inclusive day
+    else to = from + 15 * 86400;
+    appointment_t *occ = malloc(40 * sizeof(*occ));
+    if (!occ) return cal_err("Out of memory.");
+    int n = appointments_list(from, to, arg_str(args, "person"), arg_str(args, "query"), occ, 40);
+    cJSON *r = cJSON_CreateObject();
+    cJSON *arr = cJSON_AddArrayToObject(r, "appointments");
+    for (int i = 0; i < n; i++) cJSON_AddItemToArray(arr, appt_json(&occ[i]));
+    if (n == 40) cJSON_AddStringToObject(r, "note", "Only the first 40 shown: narrow the range.");
+    free(occ);
+    return r;
+}
+
 cJSON *tools_handle_call(const char *name, const cJSON *args)
 {
     ESP_LOGI(TAG, "tool call: %s", name);
 
+    if (!strcmp(name, "add_appointment") || !strcmp(name, "update_appointment") ||
+        !strcmp(name, "find_appointments") || !strcmp(name, "delete_appointment")) {
+        return calendar_tool(name, args);
+    }
     if (strcmp(name, "get_intercom_messages") == 0) {
         // Readable local times for Gemini instead of Unix timestamps; no ids.
         cJSON *r = intercom_list();

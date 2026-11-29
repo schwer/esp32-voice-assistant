@@ -10,10 +10,11 @@ INC     := -I. -I$(ROOT)/components/dsp/include -I$(ROOT)/components/battery/inc
            -I$(ROOT)/components/improv/include -I$(ROOT)/components/setup_web/include \
            -I$(ROOT)/components/gemini_live/include -I$(ROOT)/components/clock/include \
            -I$(ROOT)/components/net/include \
-           -I$(ROOT)/components/ota/include -Ivendor/cjson
+           -I$(ROOT)/components/ota/include \
+           -I$(ROOT)/components/appointments/include -Ivendor/cjson
 BUILD   := build
 
-TESTS := dsp battery improv web gemini clock net ota
+TESTS := dsp battery improv web gemini clock net ota calendar
 SRC_dsp     := $(ROOT)/components/dsp/dsp.c
 SRC_battery := $(ROOT)/components/battery/battery_est.c
 SRC_improv  := $(ROOT)/components/improv/improv_proto.c
@@ -22,6 +23,7 @@ SRC_gemini  := $(ROOT)/components/gemini_live/gemini_proto.c vendor/cjson/cJSON.
 SRC_clock   := $(ROOT)/components/clock/clock_logic.c
 SRC_net     := $(ROOT)/components/net/net_logic.c
 SRC_ota     := $(ROOT)/components/ota/ota_manifest.c vendor/cjson/cJSON.c
+SRC_calendar := $(ROOT)/components/appointments/calendar_logic.c
 
 .PHONY: test clean
 test: $(TESTS:%=$(BUILD)/test_%)

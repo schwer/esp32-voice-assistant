@@ -1,6 +1,7 @@
 # What's new, in plain words, newest first: one short sentence per line.
 # Jarvis reads the top three when he offers an update (and the diagnostics page
 # shows them), so add a line for every change people would notice.
+I keep a calendar: ask me to add, move or cancel appointments, and I know your schedule in every conversation.
 My lights now glow with my voice when I talk: brighter when I'm louder, warmer when my voice is lower.
 I keep text transcripts of our conversations on the microSD card, and I no longer speak when I start up.
 I stay quiet at night, apart from alarms and timers, and the diagnostics page lists my recent restarts and why.

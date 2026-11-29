@@ -120,7 +120,12 @@ static char *build_instruction(bool google_search, bool proactive)
     localtime_r(&t, &tm);
     if (tm.tm_year > 120) strftime(now, sizeof(now), "%A %d %B %Y, %H:%M", &tm);
 
-    char *appts = appointments_summary(14);
+    char *appts = appointments_summary(14);         // the calendar, next two weeks
+    char *clocks = malloc(1024);                    // alarms, timers, stopwatch
+    if (clocks && !clock_schedule_text(clocks, 1024)) {
+        free(clocks);
+        clocks = NULL;
+    }
     const char *tools = tools_system_instruction();
     char update_note[256] = "", newver[48], style[SETTINGS_STYLE_MAX + 80];
     settings_style_instruction(style, sizeof(style));
@@ -130,7 +135,8 @@ static char *build_instruction(bool google_search, bool proactive)
                  "mention it once in a few words and that they can say \"update yourself\" to install it.\n",
                  newver);
     }
-    size_t len = 2048 + strlen(tools) + strlen(update_note) + strlen(style) + (appts ? strlen(appts) : 0);
+    size_t len = 2048 + strlen(tools) + strlen(update_note) + strlen(style) + (appts ? strlen(appts) : 0) +
+                 (clocks ? strlen(clocks) : 0);
     char *buf = malloc(len);
     if (buf) {
         snprintf(buf, len,
@@ -156,13 +162,18 @@ static char *build_instruction(bool google_search, bool proactive)
             google_search ? "Use Google Search for current information such as news, sports, "
                             "opening hours, prices and facts you're unsure about.\n" : "",
             tools,
-            appts ? "\nUpcoming appointments:\n" : "", appts ? appts : "");
+            "\nSchedule (calendar, next two weeks):\n", appts ? appts : "- nothing in the calendar\n");
+        if (clocks) {
+            size_t used = strlen(buf);
+            snprintf(buf + used, len - used, "Alarms and timers set on the board:\n%s", clocks);
+        }
         if (style[0]) {
             size_t used = strlen(buf);
             snprintf(buf + used, len - used, "\nRemember: %s", style);   // repeated last, so it sticks
         }
     }
     free(appts);
+    free(clocks);
     return buf;
 }
 

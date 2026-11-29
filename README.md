@@ -53,7 +53,10 @@ There's no phone app and no cloud backend of your own.
 - **Battery saver**: on battery, Wi-Fi turns off after 3 quiet minutes and back on at "Jarvis"
   (your first words are buffered meanwhile); the radio dozes whenever idle. See [docs/power.md](docs/power.md).
 - Local setup page at `http://assistant.local`, with a diagnostics page at `/diag`
-- `.ics` export of appointments
+- **Calendar**: "Jarvis, add the dentist on Wednesday at half past two", "what's on this week?",
+  "move it to Thursday", "cancel it". Appointments (repeating ones too: birthdays, weekly classes)
+  are kept on the board; the next two weeks, plus alarms and timers, are part of every conversation's
+  context. Diagnostics shows them and offers a `.ics` download for your phone's calendar.
 - Optional account integrations (Google Calendar, IMAP, CalDAV, Outlook), authorized on your LAN.
   See [docs/integrations.md](docs/integrations.md).
 

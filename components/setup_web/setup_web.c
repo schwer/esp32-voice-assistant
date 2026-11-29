@@ -30,6 +30,7 @@
 #include "selftest.h"
 #include "voicepack.h"
 #include "clock.h"
+#include "appointments.h"
 #include "ota.h"
 #include "gemini_live.h"
 #include "intercom.h"
@@ -686,6 +687,7 @@ static esp_err_t get_diag_json(httpd_req_t *req)
     s_last_activity_us = esp_timer_get_time();
     cJSON *d = diag_snapshot();
     cJSON_AddItemToObject(d, "clock", clock_snapshot());
+    cJSON_AddItemToObject(d, "calendar", appointments_json(14));
     ota_status_t st = ota_last_status();
     cJSON *up = cJSON_AddObjectToObject(d, "updates");
     cJSON_AddStringToObject(up, "this_version", st.current);
@@ -921,6 +923,19 @@ static esp_err_t post_intercom_delete(httpd_req_t *req)
     return intercom_reply(req, err, "That message is gone.");
 }
 
+/** The calendar as an .ics file, to import into a phone or computer calendar. */
+static esp_err_t get_calendar_ics(httpd_req_t *req)
+{
+    char *ics = appointments_ics();
+    if (!ics) return httpd_resp_send_500(req);
+    httpd_resp_set_type(req, "text/calendar; charset=utf-8");
+    httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=jarvis-calendar.ics");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t err = httpd_resp_sendstr(req, ics);
+    free(ics);
+    return err;
+}
+
 static esp_err_t get_intercom_status(httpd_req_t *req) { return send_json(req, intercom_status()); }
 static esp_err_t get_intercom_messages(httpd_req_t *req) { return send_json(req, intercom_list()); }
 
@@ -1112,6 +1127,7 @@ esp_err_t setup_web_start(void)
         { .uri = "/diag/update-check",.method = HTTP_POST, .handler = post_update_check },
         { .uri = "/diag/update-install",.method = HTTP_POST, .handler = post_update_install },
         { .uri = "/intercom",         .method = HTTP_GET,  .handler = get_intercom },
+        { .uri = "/calendar.ics",     .method = HTTP_GET,  .handler = get_calendar_ics },
         { .uri = "/intercom/say",     .method = HTTP_POST, .handler = post_intercom_say },
         { .uri = "/intercom/replay",  .method = HTTP_POST, .handler = post_intercom_replay },
         { .uri = "/intercom/delete",  .method = HTTP_POST, .handler = post_intercom_delete },

@@ -181,3 +181,16 @@ test('slow actions run as a job: the page waits for the result', async ({ page }
   await expect(page.locator('#result')).toHaveClass('ok');
   expect(calls.filter((c) => c.key === 'GET /diag/job').length).toBeGreaterThanOrEqual(3);
 });
+
+test('calendar card and the .ics download link', async ({ page }) => {
+  await serve(page, DIAG_HTML(), {
+    'GET /diag.json': () => ({ ...snapshot({ level: '80%' }),
+      calendar: { 1: 'Wed 03 Dec 14:30-15:30: Dentist - Anna', 2: 'Thu 25 Dec, all day: Christmas' } }),
+    'GET /diag/leds.json': () => IDLE, 'GET /diag/messages.json': () => MESSAGES,
+  });
+  await page.goto('http://dev/diag');
+  const card = page.locator('.card', { has: page.getByRole('heading', { name: 'Calendar (next two weeks)' }) });
+  await expect(card).toContainText('Dentist - Anna');
+  await expect(card).toContainText('Christmas');
+  await expect(page.getByRole('link', { name: 'Calendar (.ics)' })).toHaveAttribute('href', '/calendar.ics');
+});

@@ -538,3 +538,18 @@ void clock_tool_declarations(cJSON *decls)
     props = params(fn(decls, "stopwatch", "Control or read the stopwatch."), req_action, 1);
     prop(props, "action", "STRING", "start, stop, lap, reset or status.");
 }
+
+size_t clock_schedule_text(char *buf, size_t len)
+{
+    buf[0] = 0;
+    cJSON *snap = clock_snapshot();
+    size_t used = 0;
+    const cJSON *e;
+    cJSON_ArrayForEach(e, snap) {
+        const char *v = cJSON_GetStringValue(e);
+        if (!v || used >= len - 1) continue;
+        used += snprintf(buf + used, len - used, "- %s: %s\n", e->string, v);
+    }
+    cJSON_Delete(snap);
+    return used < len ? used : len - 1;
+}

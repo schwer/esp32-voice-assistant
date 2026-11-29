@@ -6,6 +6,7 @@
 // diagnostics page) or it times out.
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include "esp_err.h"
 #include "cJSON.h"
 
@@ -23,5 +24,8 @@ void clock_stop_ringing(void);
 cJSON *clock_tool(const char *name, const cJSON *args);
 /** Function declarations for those tools (added to the tools list). */
 void clock_tool_declarations(cJSON *decls);
+/** Alarms, timers and stopwatch as text lines ("- alarm 1: 07:30 weekdays ..."), for
+ *  the conversation's context. Returns the length ("" if nothing is set). */
+size_t clock_schedule_text(char *buf, size_t len);
 /** Everything active, for the diagnostics page. */
 cJSON *clock_snapshot(void);
