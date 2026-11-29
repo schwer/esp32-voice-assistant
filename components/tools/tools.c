@@ -132,11 +132,11 @@ cJSON *tools_declarations(void)
     param(props, "person", "STRING", "Only this person's (and everyone's) appointments.");
     param(props, "query", "STRING", "Words to look for in the title or notes.");
 
-    static const char *const id_req[] = { "id" };
+    static const char *const appt_id_req[] = { "id" };
     function(decls, "update_appointment",
              "Change an appointment, or set/remove its reminder (by its id from find_appointments). Only give "
              "the fields that change.",
-             &props, id_req, 1);
+             &props, appt_id_req, 1);
     param(props, "id", "INTEGER", "The appointment's id.");
     param(props, "title", "STRING", "New title.");
     param(props, "start", "STRING", "New local start, 'YYYY-MM-DD HH:MM' or 'YYYY-MM-DD'.");
@@ -149,7 +149,7 @@ cJSON *tools_declarations(void)
 
     function(decls, "delete_appointment",
              "Delete an appointment (all its repeats), by its id from find_appointments.",
-             &props, id_req, 1);
+             &props, appt_id_req, 1);
     param(props, "id", "INTEGER", "The appointment's id.");
 
     cJSON *tools = cJSON_CreateArray();
