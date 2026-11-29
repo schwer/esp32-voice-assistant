@@ -57,6 +57,11 @@ There's no phone app and no cloud backend of your own.
   "move it to Thursday", "cancel it". Appointments (repeating ones too: birthdays, weekly classes)
   are kept on the board; the next two weeks, plus alarms and timers, are part of every conversation's
   context. Diagnostics shows them and offers a `.ics` download for your phone's calendar.
+  Reminders on request ("remind me 15 minutes before"): a chime and Jarvis says it, even at night.
+  Up to 3 **subscribed calendars** (Google Calendar's secret iCal address, Outlook, iCloud, any
+  `.ics` link) are synced every 30 minutes and are read-only (Jarvis can still set reminders for
+  them). Limits: events with their own time zone are read in the board's; unusual repeat rules
+  (e.g. "last Friday of the month") keep only the first occurrence.
 - Optional account integrations (Google Calendar, IMAP, CalDAV, Outlook), authorized on your LAN.
   See [docs/integrations.md](docs/integrations.md).
 

@@ -121,6 +121,8 @@ cJSON *tools_declarations(void)
     param(props, "repeat", "STRING", "none (default), daily, weekly, monthly or yearly.");
     param(props, "person", "STRING", "Optional: whose appointment it is (a name). Omit for everyone.");
     param(props, "notes", "STRING", "Optional short note: place, what to bring, etc.");
+    param(props, "remind_minutes", "INTEGER", "Only if the user asks for a reminder: minutes before the start "
+          "to remind them (0 = at the start).");
 
     function(decls, "find_appointments",
              "Look up calendar appointments in a date range, optionally by person or words in the title.",
@@ -132,7 +134,8 @@ cJSON *tools_declarations(void)
 
     static const char *const id_req[] = { "id" };
     function(decls, "update_appointment",
-             "Change an appointment (by its id from find_appointments). Only give the fields that change.",
+             "Change an appointment, or set/remove its reminder (by its id from find_appointments). Only give "
+             "the fields that change.",
              &props, id_req, 1);
     param(props, "id", "INTEGER", "The appointment's id.");
     param(props, "title", "STRING", "New title.");
@@ -141,6 +144,8 @@ cJSON *tools_declarations(void)
     param(props, "repeat", "STRING", "none, daily, weekly, monthly or yearly.");
     param(props, "person", "STRING", "Whose appointment it is.");
     param(props, "notes", "STRING", "New note.");
+    param(props, "remind_minutes", "INTEGER", "Set a reminder this many minutes before (0 = at the start), or -1 "
+          "to remove it. The only change allowed on subscribed (read-only) calendars.");
 
     function(decls, "delete_appointment",
              "Delete an appointment (all its repeats), by its id from find_appointments.",
@@ -184,6 +189,10 @@ const char *tools_system_instruction(void)
         "match, ask which. Confirm in one short sentence, saying dates the way people do (\"Wednesday at "
         "half past two\"). Never read ids aloud.\n"
         "- When asked what's on, summarise briefly in time order; for a whole week, group by day.\n"
+        "- Reminders: only when the user asks (\"remind me 15 minutes before\"): set remind_minutes when adding, "
+        "or later with update_appointment. The board then announces it, even at night.\n"
+        "- Appointments marked as from a subscribed calendar (e.g. Google Calendar) are read-only: you can tell "
+        "the user about them and set reminders, but changes must be made in that calendar's app.\n"
         "Timers, alarms and stopwatch: these run on the board itself.\n"
         "- set_timer takes seconds: convert spoken durations (\"ten minutes\" = 600). Give a label "
         "only if the user named one.\n"
@@ -248,6 +257,8 @@ static cJSON *appt_json(const appointment_t *a)
     if (a->repeat) cJSON_AddStringToObject(o, "repeat", cal_repeat_name(a->repeat));
     if (a->person[0]) cJSON_AddStringToObject(o, "person", a->person);
     if (a->notes[0]) cJSON_AddStringToObject(o, "notes", a->notes);
+    if (a->remind >= 0) cJSON_AddNumberToObject(o, "reminder_minutes_before", a->remind);
+    if (a->source) cJSON_AddBoolToObject(o, "read_only_subscribed_calendar", true);
     return o;
 }
 
@@ -274,6 +285,8 @@ static const char *appt_fields(const cJSON *args, appointment_t *a)
     if ((s = arg_str(args, "repeat")) && !cal_parse_repeat(s, &a->repeat)) return "Repeat must be none, daily, weekly, monthly or yearly.";
     if ((s = arg_str(args, "person"))) strlcpy(a->person, s, sizeof(a->person));
     if ((s = arg_str(args, "notes"))) strlcpy(a->notes, s, sizeof(a->notes));
+    const cJSON *rm = cJSON_GetObjectItem(args, "remind_minutes");
+    if (cJSON_IsNumber(rm)) a->remind = rm->valuedouble < 0 ? -1 : (int)rm->valuedouble;
     return NULL;
 }
 
@@ -289,7 +302,7 @@ static cJSON *calendar_tool(const char *name, const cJSON *args)
 {
     if (!clock_set()) return cal_err("My clock isn't set yet (it needs Wi-Fi). Try again in a minute.");
     if (!strcmp(name, "add_appointment")) {
-        appointment_t a = {0};
+        appointment_t a = { .remind = -1, .interval = 1 };
         const char *e = appt_fields(args, &a);
         if (e) return cal_err(e);
         if (!a.title[0] || !a.start) return cal_err("An appointment needs a title and a start.");
@@ -301,9 +314,18 @@ static cJSON *calendar_tool(const char *name, const cJSON *args)
     if (!strcmp(name, "update_appointment")) {
         appointment_t a;
         if (appointments_get(arg_int(args, "id"), &a) != ESP_OK) return cal_err("No appointment with that id; find it first.");
-        const char *e = appt_fields(args, &a);
-        if (e) return cal_err(e);
-        appointments_update(&a);
+        if (a.source) {
+            // Subscribed calendars are read-only here; only a reminder can be added on the board.
+            const cJSON *rm = cJSON_GetObjectItem(args, "remind_minutes");
+            if (!cJSON_IsNumber(rm)) return cal_err("That's in a subscribed calendar, which is read-only here: change it "
+                                                    "in the calendar app. I can only set a reminder for it.");
+            a.remind = rm->valuedouble < 0 ? -1 : (int)rm->valuedouble;
+            appointments_set_reminder(a.id, a.remind);
+        } else {
+            const char *e = appt_fields(args, &a);
+            if (e) return cal_err(e);
+            appointments_update(&a);
+        }
         cJSON *r = appt_json(&a);
         cJSON_AddBoolToObject(r, "updated", true);
         return r;
@@ -311,6 +333,7 @@ static cJSON *calendar_tool(const char *name, const cJSON *args)
     if (!strcmp(name, "delete_appointment")) {
         appointment_t a;
         if (appointments_get(arg_int(args, "id"), &a) != ESP_OK) return cal_err("No appointment with that id; find it first.");
+        if (a.source) return cal_err("That's in a subscribed calendar, which is read-only here: delete it in the calendar app.");
         appointments_delete(a.id);
         cJSON *r = appt_json(&a);
         cJSON_AddBoolToObject(r, "deleted", true);

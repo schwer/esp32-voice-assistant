@@ -31,6 +31,7 @@
 #include "voicepack.h"
 #include "clock.h"
 #include "appointments.h"
+#include "calendar_sync.h"
 #include "ota.h"
 #include "gemini_live.h"
 #include "intercom.h"
@@ -237,6 +238,9 @@ static esp_err_t get_root(httpd_req_t *req)
     if (failed) SEND(req, "<p class=warn>Couldn't save. Check the values and try again.</p>");
     if (strstr(q, "wifi=added")) SEND(req, "<p class=ok>Network added.</p>");
     if (strstr(q, "wifi=forgot")) SEND(req, "<p class=ok>Network forgotten.</p>");
+    if (strstr(q, "cal=saved")) SEND(req, "<p class=ok>Calendars saved. They sync within a minute.</p>");
+    if (strstr(q, "cal=bad")) SEND(req, "<p class=warn>A calendar link must start with https:// or webcal:// "
+                                        "(and be under 300 characters).</p>");
     if (strstr(q, "wifi=switching")) SEND(req, "<p class=ok>Switching networks. If it's a different network, the "
                                               "board will be at a new address there.</p>");
     if (strstr(q, "wifi=bad")) SEND(req, "<p class=warn>Couldn't add that network: the name must be 1-32 "
@@ -430,6 +434,45 @@ static esp_err_t get_root(httpd_req_t *req)
 
     SEND(req, "<button type=submit>Save</button></form>");
 
+    // Subscribed calendars (read-only iCal links)
+    SEND(req, "<form class=card method=post action=/calendar/subscriptions id=calendars>"
+              "<h2 style='margin-top:0'>Subscribed calendars</h2><p class=note style='margin-top:0'>Read-only calendars "
+              "Jarvis can tell you about and remind you of, updated every 30 minutes. In Google Calendar: Settings &rarr; "
+              "your calendar &rarr; <em>Secret address in iCal format</em>. Outlook, iCloud and any <em>.ics</em> link work "
+              "too. The link is kept on the board and never shown again in full.</p>");
+    for (int i = 0; i < 3; i++) {
+        const char *link = settings_get_ics(i);
+        char n[2] = { (char)('0' + i), 0 };
+        if (link[0]) {
+            // Show only the site: the rest of a secret link works like a password.
+            const char *host = strstr(link, "://");
+            host = host ? host + 3 : link;
+            char site[64];
+            size_t k = strcspn(host, "/?");
+            if (k > sizeof(site) - 1) k = sizeof(site) - 1;
+            snprintf(site, sizeof(site), "%.*s", (int)k, host);
+            SEND(req, "<label class=check><input type=checkbox name=remove");
+            SEND(req, n);
+            SEND(req, " value=1> Remove calendar ");
+            SEND(req, n[0] == '0' ? "1" : n[0] == '1' ? "2" : "3");
+            SEND(req, " (");
+            send_escaped(req, site);
+            SEND(req, "/&hellip;)</label>");
+        } else {
+            SEND(req, "<label for=ics");
+            SEND(req, n);
+            SEND(req, ">Calendar link</label><input type=password autocomplete=off spellcheck=false "
+                      "placeholder='https://calendar.google.com/calendar/ical/.../basic.ics' maxlength=299 name=ics");
+            SEND(req, n);
+            SEND(req, " id=ics");
+            SEND(req, n);
+            SEND(req, ">");
+        }
+    }
+    SEND(req, "<p class=note>");
+    send_escaped(req, appointments_subscribed_status()[0] ? appointments_subscribed_status() : "No calendars subscribed yet.");
+    SEND(req, "</p><button type=submit>Save calendars</button></form>");
+
     // Wi-Fi networks: home, phone hotspot, work, ...
     SEND(req, "<div class=card id=wifi><h2 style='margin-top:0'>Wi-Fi networks</h2>"
               "<p class=note style='margin-top:0'>The board joins whichever of these is around, strongest first "
@@ -539,6 +582,45 @@ static esp_err_t post_wifi_select(httpd_req_t *req)
     esp_err_t err = net_select(ssid);
     if (err == ESP_OK) leds_event(LEDS_EVENT_SAVED);
     return redirect(req, err == ESP_OK ? "/?wifi=switching#wifi" : "/?wifi=bad#wifi");
+}
+
+static esp_err_t post_calendars(httpd_req_t *req)
+{
+    if (!same_origin(req)) return forbid(req);
+    char *body = malloc(1200), *val = malloc(SETTINGS_ICS_MAX * 3 + 1);
+    if (!body || !val || !read_form(req, body, 1200)) {
+        free(body);
+        free(val);
+        return ESP_FAIL;
+    }
+    esp_err_t err = ESP_OK;
+    bool changed = false;
+    for (int i = 0; i < 3; i++) {
+        char key[8];
+        snprintf(key, sizeof(key), "remove%d", i);
+        if (form_field(body, key, val, 8) && strcmp(val, "1") == 0) {
+            err |= settings_set_ics(i, "");
+            changed = true;
+            continue;
+        }
+        snprintf(key, sizeof(key), "ics%d", i);
+        if (form_field(body, key, val, SETTINGS_ICS_MAX * 3 + 1) && val[0]) {
+            bool ok = (!strncmp(val, "https://", 8) || !strncmp(val, "webcal://", 9)) && strlen(val) < SETTINGS_ICS_MAX;
+            if (ok) {
+                err |= settings_set_ics(i, val);
+                changed = true;
+            } else {
+                err = ESP_ERR_INVALID_ARG;
+            }
+        }
+    }
+    memset(body, 0, 1200);
+    memset(val, 0, SETTINGS_ICS_MAX * 3 + 1);
+    free(body);
+    free(val);
+    if (changed) calendar_sync_now();
+    if (err == ESP_OK) leds_event(LEDS_EVENT_SAVED);
+    return redirect(req, err == ESP_OK ? "/?cal=saved#calendars" : "/?cal=bad#calendars");
 }
 
 static esp_err_t post_save(httpd_req_t *req)
@@ -1134,6 +1216,7 @@ esp_err_t setup_web_start(void)
         { .uri = "/intercom/status",  .method = HTTP_GET,  .handler = get_intercom_status },
         { .uri = "/intercom/messages.json", .method = HTTP_GET, .handler = get_intercom_messages },
         { .uri = "/wifi/add",         .method = HTTP_POST, .handler = post_wifi_add },
+        { .uri = "/calendar/subscriptions", .method = HTTP_POST, .handler = post_calendars },
         { .uri = "/wifi/select",      .method = HTTP_POST, .handler = post_wifi_select },
         { .uri = "/wifi/forget",      .method = HTTP_POST, .handler = post_wifi_forget },
         { .uri = "/diag/messages.json", .method = HTTP_GET, .handler = get_messages_json },

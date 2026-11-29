@@ -16,6 +16,7 @@
 #include "gemini_proto.h"
 #include "tools.h"
 #include "appointments.h"
+#include "calendar_sync.h"
 #include "setup_web.h"
 #include "net.h"
 #include "improv.h"
@@ -402,6 +403,39 @@ static void on_setup_ap(bool on, const char *ssid)
     }
 }
 
+static bool device_free(void);
+
+// ---- Calendar reminders: announced when due (even at night: you asked for them), and
+// held back while Jarvis is busy (a conversation, an alarm...).
+#define REMINDER_QUEUE 4
+static char s_reminders[REMINDER_QUEUE][160];
+static int s_n_reminders;
+
+static void on_reminder_due(const appointment_t *o)
+{
+    if (s_n_reminders >= REMINDER_QUEUE) return;
+    struct tm tm;
+    char when[24];
+    localtime_r(&o->start, &tm);
+    strftime(when, sizeof(when), "%I:%M %p", &tm);
+    const char *w = when[0] == '0' ? when + 1 : when;    // "2:30 PM"
+    char *t = s_reminders[s_n_reminders++];
+    if (o->all_day) snprintf(t, 160, "Reminder: %s, today.", o->title);
+    else if (o->remind == 0) snprintf(t, 160, "Reminder: %s, starting now.", o->title);
+    else snprintf(t, 160, "Reminder: %s at %s, in %d minute%s.", o->title, w, o->remind, o->remind == 1 ? "" : "s");
+    ESP_LOGI(TAG, "%s", t);
+}
+
+static void deliver_reminders(void)
+{
+    appointments_check_reminders(on_reminder_due);
+    if (!s_n_reminders || !device_free() || intercom_busy()) return;
+    if (intercom_announce(s_reminders[0]) == ESP_OK) {
+        memmove(s_reminders[0], s_reminders[1], (REMINDER_QUEUE - 1) * sizeof(s_reminders[0]));
+        s_n_reminders--;
+    }
+}
+
 /** Public Wi-Fi (open network that isn't one of ours): no setup page for strangers. */
 static void on_wifi_trust(bool public_network)
 {
@@ -712,6 +746,7 @@ void app_main(void)
         diag_set_status("storage", "mount failed");
     }
     ESP_ERROR_CHECK(appointments_init());
+    calendar_sync_start(net_is_connected);     // subscribed calendars (read-only), every 30 min
     clock_init(on_ring);                       // timers, alarms (saved on flash), stopwatch
     intercom_set_gate(intercom_can_start);
     if (intercom_init() != ESP_OK) ESP_LOGW(TAG, "intercom unavailable");
@@ -746,6 +781,7 @@ void app_main(void)
             check_voicepack();
             check_update_outcome();
             diag_boot_time_known();                    // once the clock is set
+            deliver_reminders();
             diag_set_status("transcripts", transcripts_status());
             diag_set_status("speaker playback", audio_playback_health());
             static int mem_ticks;

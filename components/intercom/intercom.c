@@ -18,6 +18,7 @@
 #include "storage.h"
 #include "leds.h"
 #include "voicepack.h"
+#include "prompts.h"
 #include "intercom.h"
 
 static const char *TAG = "intercom";
@@ -36,6 +37,7 @@ static bool (*s_gate)(void);
 static volatile state_t s_state;
 static volatile bool s_abort, s_gemini_failed;
 static volatile int s_replay_id;          // job: 0 = say s_text, else replay this message
+static volatile bool s_oneoff;            // an announcement (e.g. a reminder): not kept, falls back
 static char s_message[160];
 static int s_last_id;
 static char s_text[INTERCOM_TEXT_BYTES + 1];
@@ -313,6 +315,7 @@ static void intercom_task(void *arg)
         }
         if (s_abort || (s_gate && !s_gate()) || voicepack_busy()) {
             fail("Jarvis is busy (in a conversation). Try again in a moment.");
+            s_oneoff = false;
             continue;
         }
         s_state = ST_PREPARING;
@@ -326,9 +329,29 @@ static void intercom_task(void *arg)
         }
         xSemaphoreGive(s_lock);
         char path[64];
-        new_audio_path(id, path, sizeof(path));
+        if (s_oneoff) snprintf(path, sizeof(path), DIR "/announce.ulaw");
+        else new_audio_path(id, path, sizeof(path));
         ESP_LOGI(TAG, "message %d: \"%s\" -> %s", id, s_text, path);
         float secs = record(path);
+        if (s_oneoff) {
+            // Reminders etc.: play it (or, without Gemini, the chime and a built-in line), keep nothing.
+            cJSON_Delete(idx);
+            if (secs >= 0) {
+                play_message(path);
+                remove(path);
+            } else {
+                leds_state_t before = leds_get();
+                leds_set(LEDS_REMINDER);
+                audio_play_16k(s_chime, sizeof(s_chime) / sizeof(s_chime[0]));
+                prompts_say_always(PROMPT_REMINDER);
+                audio_wait_idle(8000);
+                leds_set(before == LEDS_REMINDER ? LEDS_OFF : before);
+            }
+            snprintf(s_message, sizeof(s_message), "%s", secs >= 0 ? "Announced." : "Announced with the built-in message (no Gemini).");
+            s_state = ST_DONE;
+            s_oneoff = false;
+            continue;
+        }
         if (secs < 0) {
             cJSON_Delete(idx);
             continue;
@@ -396,6 +419,15 @@ esp_err_t intercom_say(const char *text)
     s_state = ST_WAITING;
     xSemaphoreGive(s_job_sem);
     return ESP_OK;
+}
+
+esp_err_t intercom_announce(const char *text)
+{
+    if (intercom_busy()) return ESP_ERR_INVALID_STATE;
+    s_oneoff = true;                             // set before the job can start
+    esp_err_t err = intercom_say(text);
+    if (err != ESP_OK) s_oneoff = false;
+    return err;
 }
 
 esp_err_t intercom_replay(int id)

@@ -77,7 +77,13 @@ static time_t nth(const struct tm *first, cal_repeat_t r, long k)
 
 time_t cal_next(time_t start, cal_repeat_t r, time_t from)
 {
-    if (start >= from) return start;
+    return cal_next_every(start, r, 1, 0, from);
+}
+
+time_t cal_next_every(time_t start, cal_repeat_t r, int interval, time_t until, time_t from)
+{
+    if (interval < 1) interval = 1;
+    if (start >= from) return until && start > until ? 0 : start;
     if (r == CAL_NONE) return 0;
     struct tm first;
     localtime_r(&start, &first);
@@ -91,9 +97,11 @@ time_t cal_next(time_t start, cal_repeat_t r, time_t from)
     case CAL_YEARLY:  k = (long)(span / (366 * 86400.0)) - 1; break;
     default: break;
     }
+    k = k / interval * interval;
     if (k < 0) k = 0;
-    for (int guard = 0; guard < 400; guard++, k++) {
+    for (int guard = 0; guard < 400; guard++, k += interval) {
         time_t t = nth(&first, r, k);
+        if (until && t > until) return 0;
         if (t >= from) return t;
     }
     return 0;

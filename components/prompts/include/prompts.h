@@ -32,7 +32,8 @@ typedef enum {
     PROMPT_UPDATE_DONE,
     PROMPT_UPDATE_FAILED,
     PROMPT_UPDATE_OFFER,
-    PROMPT_WIFI_SETUP_HOTSPOT, // "I cannot reach Wi-Fi. To set me up, connect your phone to the Jarvis Setup network."
+    PROMPT_WIFI_SETUP_HOTSPOT,
+    PROMPT_REMINDER,       // "You have a reminder from your calendar." // "I cannot reach Wi-Fi. To set me up, connect your phone to the Jarvis Setup network."
     PROMPT_COUNT
 } prompt_t;
 

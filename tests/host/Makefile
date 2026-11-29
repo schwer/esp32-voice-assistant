@@ -23,7 +23,7 @@ SRC_gemini  := $(ROOT)/components/gemini_live/gemini_proto.c vendor/cjson/cJSON.
 SRC_clock   := $(ROOT)/components/clock/clock_logic.c
 SRC_net     := $(ROOT)/components/net/net_logic.c
 SRC_ota     := $(ROOT)/components/ota/ota_manifest.c vendor/cjson/cJSON.c
-SRC_calendar := $(ROOT)/components/appointments/calendar_logic.c
+SRC_calendar := $(ROOT)/components/appointments/calendar_logic.c $(ROOT)/components/appointments/ics_parse.c
 
 .PHONY: test clean
 test: $(TESTS:%=$(BUILD)/test_%)

@@ -22,3 +22,6 @@ const char *cal_repeat_name(cal_repeat_t r);
  * one-off appointment is before `from`.
  */
 time_t cal_next(time_t start, cal_repeat_t r, time_t from);
+/** Like cal_next, every `interval` periods (e.g. every 2 weeks), and none after `until`
+ *  (0 = no end). */
+time_t cal_next_every(time_t start, cal_repeat_t r, int interval, time_t until, time_t from);

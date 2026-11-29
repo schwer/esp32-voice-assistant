@@ -77,6 +77,12 @@ esp_err_t settings_set_quiet(bool on, int from_hour, int to_hour);
 /** True now, if quiet hours are on and the clock is set. */
 bool settings_quiet_now(void);
 
+/** Subscribed calendar links (iCalendar, https:// or webcal://), slots 0..2; "" = none.
+ *  Secret (a Google secret address works like a password): never shown back in full. */
+#define SETTINGS_ICS_MAX 300
+const char *settings_get_ics(int slot);
+esp_err_t settings_set_ics(int slot, const char *url);
+
 /** Keep text transcripts of conversations on the microSD card. Default on. */
 bool settings_get_transcripts(void);
 esp_err_t settings_set_transcripts(bool on);

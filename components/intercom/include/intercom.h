@@ -20,6 +20,9 @@ void intercom_set_gate(bool (*can_start)(void));
 /** Speak a new message (queued; returns at once). ESP_ERR_INVALID_STATE if one is
  *  already being prepared, ESP_ERR_INVALID_ARG if the text is empty or too long. */
 esp_err_t intercom_say(const char *text);
+/** Announce something once (e.g. a calendar reminder): chime, then Jarvis says it; without
+ *  Gemini, the chime and "You have a reminder from your calendar." Not kept in the list. */
+esp_err_t intercom_announce(const char *text);
 /** Play a saved message again. */
 esp_err_t intercom_replay(int id);
 esp_err_t intercom_delete(int id);
