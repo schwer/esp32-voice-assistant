@@ -5,5 +5,6 @@ dependencies:
   espressif/mdns: "^1.4.0"
   joltwallet/littlefs: "^1.14.0"
   espressif/esp-sr: "^2.0.0"
+  espressif/esp_audio_codec: "^2.6.0"
   espressif/led_strip: "^3.0.0"
   espressif/esp_io_expander_tca95xx_16bit: "^2.0.0"

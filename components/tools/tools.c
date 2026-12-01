@@ -12,6 +12,7 @@
 #include "clock.h"
 #include "ota.h"
 #include "intercom.h"
+#include "media.h"
 
 static const char *TAG = "tools";
 
@@ -152,6 +153,28 @@ cJSON *tools_declarations(void)
              &props, appt_id_req, 1);
     param(props, "id", "INTEGER", "The appointment's id.");
 
+    // Live radio: game play-by-play and music
+    static const char *const q_req[] = { "query" };
+    function(decls, "find_radio_station",
+             "Search the free internet-radio directory for a station by name or call sign (e.g. 'WFAN', "
+             "'ESPN Radio', 'BBC Radio 5 Live', '97.1 The Ticket'). Returns stations with ids; 'playable' ones "
+             "can be played on the board.",
+             &props, q_req, 1);
+    param(props, "query", "STRING", "Station name, call sign or frequency name. Short works best.");
+    static const char *const g_req[] = { "genre" };
+    function(decls, "find_music_station",
+             "Find free internet-radio stations that play a genre of music (e.g. 'jazz', 'classical', 'lofi', "
+             "'country', '80s', 'hip hop'). Returns stations with ids, most popular first.",
+             &props, g_req, 1);
+    param(props, "genre", "STRING", "One genre or style, in plain words.");
+    static const char *const play_req[] = { "id", "name" };
+    function(decls, "play_radio_station",
+             "Play a station from find_radio_station or find_music_station on the speaker. The conversation "
+             "ends and the stream starts; the user says \"Jarvis\" to stop it.",
+             &props, play_req, 2);
+    param(props, "id", "STRING", "The station's id from the search.");
+    param(props, "name", "STRING", "The station's name, as you'd say it.");
+
     cJSON *tools = cJSON_CreateArray();
     cJSON *t = cJSON_CreateObject();
     clock_tool_declarations(decls);
@@ -203,6 +226,28 @@ const char *tools_system_instruction(void)
         "way people speak, e.g. \"7:30 tomorrow morning\"). If the tool returns an error, say it simply.\n"
         "- For \"how long is left\", use list_timers; for stopwatch questions use stopwatch with "
         "action status. If several timers or alarms match a cancel request, ask which one.\n"
+        "Game time (live play-by-play radio): when the user says \"open game time\" or asks to listen to a game, "
+        "ask which match they'd like to listen to, unless they already said. Then use Google Search to find "
+        "today's (or the next) game and which radio stations carry its live play-by-play: the teams' flagship "
+        "stations, or national sports radio. Search for those with find_radio_station (call sign first, then "
+        "name) and play a playable one with play_radio_station; first say in one short sentence which game, "
+        "which station and when it starts (\"Here's the Yankees game on WFAN, first pitch is at 7\"). Only live "
+        "play-by-play: never podcasts, highlights or recaps. If the game isn't on now, say when it is. If no "
+        "station streams it for free (many leagues only allow their paid apps), say so honestly and name the "
+        "official option; never suggest ways around a paid service.\n"
+        "Music: when asked to play a genre, mood or style of music, call find_music_station with it, pick a "
+        "playable station (the first is usually best) and play it with play_radio_station, saying the station "
+        "name in a few words first. If nothing playable is found, suggest a close genre.\n"
+        "Study mode: when the user says \"study mode\" or asks for help studying, ask the topic (and level or "
+        "exam, if useful) unless given. Then tutor out loud: give a short overview in plain words, then teach "
+        "one small idea at a time and check it with one question at a time (mix recall, short explanation and "
+        "multiple choice read aloud with letters). Wait for the answer; say whether it's right, explain briefly "
+        "why, and adapt: easier with a hint after a miss, harder after two right in a row. Every few questions "
+        "give the score so far. Keep turns short; this is spoken, so no lists or symbols. Go back to what they "
+        "missed before finishing. When they stop, sum up what they know and what to review, and offer to save "
+        "the session: use save_conversation with the title \"Study: <topic>\" and a summary of what was "
+        "covered, the score and the weak spots. To continue a topic later, load that saved conversation and "
+        "pick up from the weak spots.\n"
         "Software updates: you only update when the user asks. When they ask you to update "
         "yourself or whether there's an update, call check_for_update. If one is available, say so "
         "(give its date in words, not the code after it), say in a sentence or two what's new "
@@ -386,6 +431,32 @@ cJSON *tools_handle_call(const char *name, const cJSON *args)
             cJSON_DeleteItemFromObject(m, "seconds");
             cJSON_AddStringToObject(m, "when", when);
         }
+        return r;
+    }
+    if (!strcmp(name, "find_radio_station") || !strcmp(name, "find_music_station")) {
+        bool music = !strcmp(name, "find_music_station");
+        const char *q = arg_str(args, music ? "genre" : "query");
+        if (!q || !q[0]) return cal_err(music ? "Say which genre." : "Say which station.");
+        media_station_t *st = malloc(10 * sizeof(*st));
+        if (!st) return cal_err("Out of memory.");
+        int n = music ? media_find_genre(q, st, 10) : media_find_stations(q, st, 10);
+        cJSON *r;
+        if (n < 0) {
+            r = cal_err("Couldn't reach the radio directory; try again in a moment.");
+        } else {
+            r = cJSON_CreateObject();
+            cJSON *arr = cJSON_AddArrayToObject(r, "stations");
+            for (int i = 0; i < n; i++) {
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddStringToObject(o, "id", st[i].uuid);
+                cJSON_AddStringToObject(o, "name", st[i].name);
+                if (st[i].country[0]) cJSON_AddStringToObject(o, "country", st[i].country);
+                cJSON_AddBoolToObject(o, "playable", st[i].playable);
+                cJSON_AddItemToArray(arr, o);
+            }
+            if (!n) cJSON_AddStringToObject(r, "note", "No stations found: try a shorter name or the call sign.");
+        }
+        free(st);
         return r;
     }
     if (strcmp(name, "check_for_update") == 0) {

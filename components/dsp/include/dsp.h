@@ -29,6 +29,21 @@ uint8_t dsp_ulaw_encode(int16_t pcm);
 int16_t dsp_ulaw_decode(uint8_t u);
 
 /**
+ * Resampling from any rate (radio and podcasts: 22.05, 32, 44.1, 48 kHz...) to 16 kHz,
+ * windowed-sinc with a low-pass at 7.2 kHz, streaming in blocks of any size.
+ */
+#define DSP_ANY_TAPS 16
+typedef struct {
+    int in_rate;
+    double pos;                      // position of the next output sample, in input samples
+    int16_t hist[DSP_ANY_TAPS];      // last input samples (for the filter's left half)
+    int have;                        // valid samples in hist
+} dsp_any_resampler_t;
+void dsp_any_reset(dsp_any_resampler_t *r, int in_rate);
+/** Mono input; out must hold (n * 16000 / in_rate) + 2 samples. Returns samples written. */
+size_t dsp_any_to_16k(dsp_any_resampler_t *r, const int16_t *in, size_t n, int16_t *out);
+
+/**
  * How a slice of speech sounds, for the light ring: loudness 0..1 (-45 dBFS -> 0,
  * -12 dBFS -> 1) and a rough pitch 0..1 from the zero-crossing rate (low voice -> 0,
  * high or bright -> 1). Cheap enough to run on every 16 ms of playback.

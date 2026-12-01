@@ -62,6 +62,15 @@ There's no phone app and no cloud backend of your own.
   `.ics` link) are synced every 30 minutes and are read-only (Jarvis can still set reminders for
   them). Limits: events with their own time zone are read in the board's; unusual repeat rules
   (e.g. "last Friday of the month") keep only the first occurrence.
+- **Game time**: "Jarvis, open game time". He asks which game, finds the radio stations carrying its
+  **live play-by-play** (Google Search) and streams one from the free [Radio Browser](https://www.radio-browser.info)
+  directory. Say "Jarvis" to stop it. No podcasts or recaps. Many leagues only stream games in their own
+  paid apps; then he says so and doesn't try to get around it.
+- **Music by genre**: "Jarvis, play some jazz" (or lofi, classical, 80s...) streams a free internet radio
+  station of that genre. Plays MP3 and AAC streams (Espressif's esp_audio_codec); HLS-only stations can't be played.
+- **Study mode**: "Jarvis, study mode", then give a topic. He explains it a bit at a time, quizzes you one
+  question at a time, tells you why an answer is right or wrong, keeps score and goes over what you missed.
+  Say "save this" at the end to keep your progress ("Study: <topic>") and continue another day.
 - Optional account integrations (Google Calendar, IMAP, CalDAV, Outlook), authorized on your LAN.
   See [docs/integrations.md](docs/integrations.md).
 

@@ -32,6 +32,7 @@
 #include "clock.h"
 #include "ota.h"
 #include "intercom.h"
+#include "media.h"
 #include "captive.h"
 #include "transcripts.h"
 #include "dsp.h"
@@ -47,6 +48,8 @@ typedef enum { EV_WAKE, EV_SESSION_ENDED, EV_SESSION_FAILED, EV_END_REQUESTED,
                EV_RING_START, EV_RING_STOP } app_event_t;
 static QueueHandle_t s_events;
 static volatile bool s_in_conversation;
+static volatile bool s_play_radio;             // a station was chosen: play it when the talk ends
+static bool s_radio_on;
 
 static void on_wake(void *ctx)
 {
@@ -54,6 +57,9 @@ static void on_wake(void *ctx)
     if (clock_ringing()) {                     // "Jarvis" silences a timer or alarm
         clock_stop_ringing();
         return;
+    }
+    if (media_playing()) {                     // "Jarvis" over the radio: stop it, then listen
+        media_stop();
     }
     app_event_t ev = EV_WAKE;
     xQueueSend(s_events, &ev, 0);
@@ -352,6 +358,23 @@ static cJSON *tool_handler(const char *name, const cJSON *args)
             post(EV_END_REQUESTED);
             cJSON_AddBoolToObject(r, "ok", true);
             cJSON_AddStringToObject(r, "instructions", "Say only \"Okay.\" The board announces the update itself.");
+        }
+        leds_set(LEDS_LISTENING);
+        return r;
+    }
+    if (strcmp(name, "play_radio_station") == 0) {
+        leds_set(LEDS_THINKING);
+        cJSON *r = cJSON_CreateObject();
+        const char *id = cJSON_GetStringValue(cJSON_GetObjectItem(args, "id"));
+        const char *nm = cJSON_GetStringValue(cJSON_GetObjectItem(args, "name"));
+        if (media_select(id, nm) != ESP_OK) {
+            cJSON_AddStringToObject(r, "error", "That station has no stream I can play; try another one.");
+        } else {
+            s_play_radio = true;               // starts once the conversation has closed
+            post(EV_END_REQUESTED);
+            cJSON_AddBoolToObject(r, "ok", true);
+            cJSON_AddStringToObject(r, "instructions", "Say one short sentence about what's starting, then stop. "
+                                    "The user says \"Jarvis\" to stop it.");
         }
         leds_set(LEDS_LISTENING);
         return r;
@@ -750,6 +773,7 @@ void app_main(void)
     clock_init(on_ring);                       // timers, alarms (saved on flash), stopwatch
     intercom_set_gate(intercom_can_start);
     if (intercom_init() != ESP_OK) ESP_LOGW(TAG, "intercom unavailable");
+    if (media_init() != ESP_OK) ESP_LOGW(TAG, "radio player unavailable");
 
     // Wake word needs the microphones.
     wakeword_config_t wcfg = { .on_wake = on_wake, .on_audio = on_audio };
@@ -782,6 +806,14 @@ void app_main(void)
             check_update_outcome();
             diag_boot_time_known();                    // once the clock is set
             deliver_reminders();
+            if (s_radio_on) {
+                diag_set_status("radio", media_status());
+                if (!media_playing()) {                // stopped, or the station went away
+                    s_radio_on = false;
+                    if (!clock_ringing()) wakeword_allow_while_playing(false);
+                    if (!s_in_conversation) net_power_save(true);
+                }
+            }
             diag_set_status("transcripts", transcripts_status());
             diag_set_status("speaker playback", audio_playback_health());
             static int mem_ticks;
@@ -826,6 +858,7 @@ void app_main(void)
         }
         switch (ev) {
         case EV_RING_START:
+            media_stop();                              // an alarm or timer wins over the radio
             if (s_in_conversation) {                   // the alarm wins; the conversation ends
                 ESP_LOGI(TAG, "ending the conversation: a timer or alarm went off");
                 gemini_live_stop();
@@ -851,6 +884,12 @@ void app_main(void)
                 }
             }
             s_offer_until = 0;
+            if (s_radio_on) {                          // "Jarvis" stopped the radio: talk now
+                for (int i = 0; i < 60 && media_playing(); i++) vTaskDelay(pdMS_TO_TICKS(50));
+                s_radio_on = false;
+                wakeword_allow_while_playing(false);
+                audio_wait_idle(1000);
+            }
             ESP_LOGI(TAG, "wake: starting conversation");
             if (intercom_busy()) {
                 intercom_abort();                      // someone wants to talk: drop the announcement
@@ -924,6 +963,15 @@ void app_main(void)
             ESP_LOGI(TAG, "conversation ended");
             back_to_listening();
             if (ota_take_install_request()) do_update();   // "Jarvis, update yourself"
+            else if (s_play_radio) {
+                s_play_radio = false;
+                if (media_start_selected()) {
+                    s_radio_on = true;
+                    net_power_save(false);             // full-speed Wi-Fi for a smooth stream
+                    wakeword_allow_while_playing(true);// "Jarvis" over the radio stops it
+                    diag_set_status("radio", media_status());
+                }
+            }
             break;
         case EV_SESSION_FAILED: {
             char why[224];

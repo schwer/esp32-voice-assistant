@@ -1,6 +1,8 @@
 # What's new, in plain words, newest first: one short sentence per line.
 # Jarvis reads the top three when he offers an update (and the diagnostics page
 # shows them), so add a line for every change people would notice.
+Say "study mode" and a topic, and I'll teach you and quiz you on it.
+Say "open game time" and I'll find live radio play-by-play of your game, or ask me to play a genre of music.
 I can remind you of appointments, and read your Google or other calendars that you add on the setup page.
 I keep a calendar: ask me to add, move or cancel appointments, and I know your schedule in every conversation.
 My lights now glow with my voice when I talk: brighter when I'm louder, warmer when my voice is lower.

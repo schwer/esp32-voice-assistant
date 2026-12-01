@@ -63,6 +63,61 @@ int16_t dsp_ulaw_decode(uint8_t u)
     return (int16_t)(sign ? -v : v);
 }
 
+// ---------------------------------------------------------------- any rate -> 16 kHz
+
+void dsp_any_reset(dsp_any_resampler_t *r, int in_rate)
+{
+    memset(r, 0, sizeof(*r));
+    r->in_rate = in_rate > 0 ? in_rate : 16000;
+}
+
+#define DSP_PI 3.14159265358979323846
+
+static float sinc_tap(double x, double fc)
+{
+    // Windowed (Blackman) sinc low-pass; x in input samples, fc = cutoff / input rate.
+    if (fabs(x) >= DSP_ANY_TAPS / 2) return 0;
+    double w = 0.42 + 0.5 * cos(DSP_PI * x / (DSP_ANY_TAPS / 2)) + 0.08 * cos(2 * DSP_PI * x / (DSP_ANY_TAPS / 2));
+    double s = x == 0 ? 2 * fc : sin(2 * DSP_PI * fc * x) / (DSP_PI * x);
+    return (float)(s * w);
+}
+
+size_t dsp_any_to_16k(dsp_any_resampler_t *r, const int16_t *in, size_t n, int16_t *out)
+{
+    const double step = r->in_rate / 16000.0;
+    const double fc = 7200.0 / r->in_rate;           // below 8 kHz (16 kHz Nyquist) and the input's
+    const int half = DSP_ANY_TAPS / 2;
+    // Work on [history | input] without copying: sample k of the joined signal.
+    #define AT(k) ((k) < r->have ? r->hist[DSP_ANY_TAPS - r->have + (k)] : in[(k) - r->have])
+    long total = r->have + (long)n;
+    size_t o = 0;
+    // r->pos is relative to the start of the joined signal.
+    while (r->pos + half < total) {
+        long c = (long)floor(r->pos);
+        double frac = r->pos - c;
+        double acc = 0, norm = 0;
+        for (int t = -half + 1; t <= half; t++) {
+            long k = c + t;
+            if (k < 0) continue;
+            float w = sinc_tap(t - frac, fc);
+            acc += w * AT(k);
+            norm += w;
+        }
+        double v = norm > 0 ? acc / norm : 0;        // unity gain at DC
+        out[o++] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+        r->pos += step;
+    }
+    // Keep the last DSP_ANY_TAPS samples for the next block; shift pos accordingly.
+    int16_t keep[DSP_ANY_TAPS];
+    int nk = total < DSP_ANY_TAPS ? (int)total : DSP_ANY_TAPS;
+    for (int k = 0; k < nk; k++) keep[k] = AT(total - nk + k);
+    #undef AT
+    memcpy(r->hist + DSP_ANY_TAPS - nk, keep, nk * sizeof(int16_t));
+    r->pos -= (double)(total - nk);
+    r->have = nk;
+    return o;
+}
+
 // ---------------------------------------------------------------- voice features (light ring)
 
 void dsp_voice_features(const int16_t *pcm, size_t n, float *loudness, float *pitch)

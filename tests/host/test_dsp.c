@@ -259,6 +259,58 @@ static void voice_features_follow_loudness_and_pitch(void)
     CHECK(l4 == 0 && p4 == 0);
 }
 
+static void any_rate_resampler_converts_44k_and_48k(void)
+{
+    static const int rates[] = { 44100, 48000, 22050, 32000, 16000 };
+    for (size_t ri = 0; ri < sizeof(rates) / sizeof(rates[0]); ri++) {
+        int rate = rates[ri];
+        int n = rate;                                     // one second
+        int16_t *in = malloc(n * sizeof(int16_t)), *out = malloc((16000 + 64) * sizeof(int16_t));
+        for (int i = 0; i < n; i++) in[i] = (int16_t)(10000 * sin(2 * 3.14159265358979 * 1000 * i / rate));
+        dsp_any_resampler_t r;
+        dsp_any_reset(&r, rate);
+        size_t got = 0;
+        for (int off = 0; off < n; off += 1153) {         // odd block sizes, like a decoder's
+            int k = n - off < 1153 ? n - off : 1153;
+            got += dsp_any_to_16k(&r, in + off, k, out + got);
+        }
+        CHECK(got >= 15990 && got <= 16000);              // one second out
+        // Compare with an ideal 1 kHz sine at 16 kHz (after the filter's start-up).
+        double sig = 0, err = 0, best = 0;
+        for (int lag = -12; lag <= 12; lag++) {           // allow for the filter delay
+            double s2 = 0, e2 = 0;
+            for (int i = 200; i < 15800; i++) {
+                double ref = 10000 * sin(2 * 3.14159265358979 * 1000 * (i + lag / 2.0) / 16000.0);
+                s2 += ref * ref;
+                e2 += (out[i] - ref) * (out[i] - ref);
+            }
+            double snr = 10 * log10(s2 / (e2 + 1e-9));
+            if (snr > best) { best = snr; sig = s2; err = e2; }
+        }
+        (void)sig; (void)err;
+        CHECK(best > 30);                                 // clean 1 kHz tone
+        free(in);
+        free(out);
+    }
+}
+
+static void any_rate_resampler_removes_what_16k_cannot_hold(void)
+{
+    // A 12 kHz tone at 48 kHz would alias to 4 kHz at 16 kHz; the low-pass must remove it.
+    int n = 48000;
+    int16_t *in = malloc(n * sizeof(int16_t)), *out = malloc(16100 * sizeof(int16_t));
+    for (int i = 0; i < n; i++) in[i] = (int16_t)(10000 * sin(2 * 3.14159265358979 * 12000 * i / 48000.0));
+    dsp_any_resampler_t r;
+    dsp_any_reset(&r, 48000);
+    size_t got = dsp_any_to_16k(&r, in, n, out);
+    double e = 0;
+    for (size_t i = 200; i < got - 200; i++) e += (double)out[i] * out[i];
+    double rms = sqrt(e / (got - 400));
+    CHECK(rms < 600);                                     // >24 dB down from 7071 rms
+    free(in);
+    free(out);
+}
+
 int main(void)
 {
     RUN(resampler_produces_two_thirds);
@@ -270,6 +322,8 @@ int main(void)
     RUN(adpcm_decodes_in_chunks_like_one_block);
     RUN(adpcm_survives_extremes);
     RUN(voice_features_follow_loudness_and_pitch);
+    RUN(any_rate_resampler_converts_44k_and_48k);
+    RUN(any_rate_resampler_removes_what_16k_cannot_hold);
     RUN(speakerize_sets_loudness_and_limits_peaks);
     RUN(speakerize_removes_bass_the_speaker_cannot_play);
     RUN(tidy_trims_silence_and_fades);
