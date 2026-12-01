@@ -7,6 +7,7 @@
 #include "freertos/idf_additions.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
+#include "esp_attr.h"
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
 #include "esp_audio_simple_dec.h"
@@ -25,8 +26,9 @@ static const char *const HOSTS[] = { "de1.api.radio-browser.info", "fi1.api.radi
 
 static TaskHandle_t s_task;
 static volatile bool s_stop, s_playing;
-static char s_url[400], s_name[96];
-static char s_status[160] = "stopped";
+// In PSRAM: internal RAM is scarce.
+EXT_RAM_BSS_ATTR static char s_url[400], s_name[96];
+EXT_RAM_BSS_ATTR static char s_status[160];
 
 // ---------------------------------------------------------------- directory
 
@@ -241,7 +243,7 @@ esp_err_t media_init(void)
                ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
-static char s_next_url[400], s_next_name[96];
+EXT_RAM_BSS_ATTR static char s_next_url[400], s_next_name[96];
 
 esp_err_t media_select(const char *uuid, const char *name)
 {
@@ -281,4 +283,4 @@ void media_stop(void)
 }
 
 bool media_playing(void) { return s_playing; }
-const char *media_status(void) { return s_status; }
+const char *media_status(void) { return s_status[0] ? s_status : "stopped"; }
