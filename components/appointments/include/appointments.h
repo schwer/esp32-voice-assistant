@@ -47,6 +47,8 @@ const char *appointments_subscribed_status(void);
 esp_err_t appointments_set_reminder(int id, int minutes);
 /** Reminders due now (each occurrence once): calls due() with the occurrence. */
 void appointments_check_reminders(void (*due)(const appointment_t *occurrence));
+/** The same at a given time (for tests). */
+void appointments_check_reminders_at(time_t now, void (*due)(const appointment_t *occurrence));
 
 /** The next `days` days as text for the system instruction (caller frees; NULL if empty). */
 char *appointments_summary(int days);

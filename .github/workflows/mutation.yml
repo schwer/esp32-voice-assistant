@@ -1,0 +1,35 @@
+name: Planted bugs
+
+# Plants ~1,000 small bugs in the timer, alarm, reminder and saved-conversation code,
+# one at a time, and checks that the host tests catch them (tools/mutate.py). Fails if
+# a file's score drops below tests/mutation/baseline.json. Needs no secrets.
+on:
+  schedule:
+    - cron: "0 7 * * 0"          # Sundays, 07:00 UTC (Saturday night in the US)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mutate:
+    name: Do the host tests catch planted bugs?
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # The survivors are listed in the job summary.
+      - run: python3 tools/mutate.py --json mutation-results.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-results
+          path: mutation-results.json
+          if-no-files-found: ignore

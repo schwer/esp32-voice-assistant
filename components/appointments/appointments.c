@@ -377,11 +377,15 @@ char *appointments_summary(int days)
 
 void appointments_check_reminders(void (*due)(const appointment_t *occurrence))
 {
+    appointments_check_reminders_at(time(NULL), due);
+}
+
+void appointments_check_reminders_at(time_t now, void (*due)(const appointment_t *occurrence))
+{
     // Each occurrence once: remember the starts already reminded about (RAM; a restart
     // inside the 2-minute window could repeat one, which is acceptable).
     static time_t done[16];
     static unsigned done_head;
-    time_t now = time(NULL);
     appointment_t *occ = heap_caps_malloc(24 * sizeof(*occ), MALLOC_CAP_SPIRAM);
     if (!occ) return;
     // Anything starting in the next day can have a reminder due now.
