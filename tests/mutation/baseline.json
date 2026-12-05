@@ -1,0 +1,32 @@
+{
+  "components/appointments/appointments.c": {
+    "caught": 87,
+    "no build": 0,
+    "score": 23.0,
+    "survived": 292
+  },
+  "components/appointments/calendar_logic.c": {
+    "caught": 85,
+    "no build": 0,
+    "score": 47.2,
+    "survived": 95
+  },
+  "components/clock/clock_engine.c": {
+    "caught": 201,
+    "no build": 1,
+    "score": 91.4,
+    "survived": 19
+  },
+  "components/clock/clock_logic.c": {
+    "caught": 80,
+    "no build": 0,
+    "score": 73.4,
+    "survived": 29
+  },
+  "components/conversations/conversations.c": {
+    "caught": 105,
+    "no build": 1,
+    "score": 55.3,
+    "survived": 85
+  }
+}

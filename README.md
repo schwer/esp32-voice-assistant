@@ -161,10 +161,11 @@ CI (`.github/workflows/test.yml`) runs on every push and pull request:
 
 | Suite | What it covers | Run locally |
 |---|---|---|
-| Host unit tests (C) | Audio maths (resampler, mu-law, speaker processing, trimming), battery estimator, Improv protocol, setup-page helpers, alarm scheduling (repeats, daylight saving) and stopwatch, and Gemini Live messages: what the firmware sends, plus whole server conversations replayed from `tests/host/fixtures/gemini` (hand-written in the API's message shapes; no API key needed). Built with AddressSanitizer + UBSan. | `make -C tests/host` |
+| Host unit tests (C) | Audio maths (resampler, mu-law, speaker processing, trimming), battery estimator, Improv protocol, setup-page helpers, alarm scheduling (repeats, daylight saving), the timer/alarm/stopwatch engine and its Gemini tools driven by a fake clock, calendar reminders, saved conversations (study sessions), and Gemini Live messages: what the firmware sends, plus whole server conversations replayed from `tests/host/fixtures/gemini` (hand-written in the API's message shapes; no API key needed). Built with AddressSanitizer + UBSan. | `make -C tests/host` |
 | Internal RAM (CI + board) | A Gemini voice session needs a free 12 KB block of the ESP32-S3's internal RAM. The build fails if task stacks in internal RAM (counted from the source by `tools/ram_budget.py`) or the firmware's static internal RAM exceed `firmware_budget.json`; tasks that never write flash should use `xTaskCreateWithCaps(..., MALLOC_CAP_SPIRAM)`. On the board, Diagnostics > Modules > memory warns when the largest free block drops below 16 KB. | `python3 tools/ram_budget.py` |
 | Firmware size (CI) | The build fails if the firmware is over `firmware_budget.json` (2.75 MiB); each build's summary shows the size and a per-component breakdown. Raise the budget only on purpose: conversation history and recordings need the board's memory. | `python3 tools/check_size.py build/esp32-voice-assistant.bin firmware_budget.json` |
 | Tool checks (Python) | Firmware parts never overlap NVS, manifest format, partition table, phrase list / enum / clips stay in sync | `python -m pytest tests/tools` |
+| Planted bugs (weekly, `mutation.yml`) | Plants about 1,000 small bugs in the timer, alarm, reminder and saved-conversation code, one at a time, and checks the host tests catch them. Survivors are listed in the job summary; the job fails if a file's score drops below `tests/mutation/baseline.json` (update it with `--update-baseline` after adding tests). Sundays and on demand; takes a few minutes. | `python3 tools/mutate.py` (`--sample 50` for a quick look) |
 | Browser tests (Playwright) | Installer against a simulated board (Improv over Web Serial), diagnostics page, setup page's recording progress | `cd tests/web && npm ci && npx playwright install chromium && npx playwright test` |
 
 The firmware build (`build.yml`) is the compile check. Hardware behaviour (audio, wake word,
@@ -173,7 +174,9 @@ battery readings) still needs a board: use the diagnostics page's tests.
 Hardware-independent code lives in modules without ESP-IDF dependencies so it can be tested
 on a normal computer: `components/dsp`, `components/battery/battery_est.c`,
 `components/improv/improv_proto.c`, `components/setup_web/web_util.c`,
-`components/gemini_live/gemini_proto.c`, `components/clock/clock_logic.c`, `components/net/net_logic.c`.
+`components/gemini_live/gemini_proto.c`, `components/clock/clock_logic.c`, `components/clock/clock_engine.c`,
+`components/net/net_logic.c`. `appointments.c` and `conversations.c` are tested as they are, built
+against the stand-in ESP-IDF headers in `tests/host/shim`.
 
 ## Security notes
 
