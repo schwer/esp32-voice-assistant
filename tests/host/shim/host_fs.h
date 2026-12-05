@@ -5,17 +5,18 @@
 #include <stdio.h>
 #include <sys/stat.h>
 
-/** Delete the plain files directly inside `dir` (nothing else). */
+/** Delete the plain files directly inside `dir` (nothing else). Uses the directory
+ *  entry's type rather than a separate stat(), so there is no check-then-use gap. */
 static void host_empty_dir(const char *dir)
 {
     DIR *d = opendir(dir);
     if (!d) return;
     struct dirent *e;
     while ((e = readdir(d))) {
+        if (e->d_type != DT_REG) continue;
         char path[512];
-        struct stat st;
         snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
-        if (stat(path, &st) == 0 && S_ISREG(st.st_mode)) remove(path);
+        remove(path);
     }
     closedir(d);
 }
