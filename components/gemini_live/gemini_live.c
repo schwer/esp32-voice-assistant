@@ -61,6 +61,7 @@ static volatile bool s_turn_done;                   // turnComplete seen, waitin
 static gemini_transcript_t s_transcript;
 static char s_said[GEMINI_TRANSCRIPT_MAX];          // what Gemini said recently (echo check)
 static volatile bool s_echo;                        // heard itself: no barge-in for this session
+static gemini_echo_t s_echo_guard;                  // catches Gemini cutting itself off
 static cJSON *s_tool_msg;                           // toolResponse being assembled
 
 const char *gemini_live_last_error(void) { return s_error; }
@@ -209,6 +210,7 @@ static void h_audio(const int16_t *pcm, size_t samples, void *ctx)
 {
     set_state(GEMINI_STATE_MODEL_SPEAKING);
     s_turn_done = false;
+    gemini_echo_reply_audio(&s_echo_guard);
     if (s_cfg.on_audio_out) {
         s_cfg.on_audio_out(pcm, samples, s_cfg.ctx);    // recording
     } else {
@@ -227,6 +229,11 @@ static void h_input_transcript(const char *t, void *ctx)
         ESP_LOGW(TAG, "Gemini heard its own voice; interruptions off for this conversation "
                       "(echo cancellation isn't working: check the microphone channel layout)");
     }
+    if (s_cfg.barge_in && !s_echo && gemini_echo_heard(&s_echo_guard, t, s_said)) {
+        s_echo = true;
+        ESP_LOGW(TAG, "Gemini cut itself off on its own words; interruptions off for this conversation "
+                      "(echo cancellation isn't working: check the microphone channel layout)");
+    }
 }
 
 static void h_output_transcript(const char *t, void *ctx)
@@ -240,12 +247,18 @@ static void h_interrupted(void *ctx)
 {
     ESP_LOGW(TAG, "interrupted: Gemini heard speech while talking and stopped (if nobody spoke, that was "
                   "its own voice coming back through the microphones)");
+    if (s_cfg.barge_in && !s_echo && gemini_echo_interrupted(&s_echo_guard, audio_is_playing(), s_said)) {
+        s_echo = true;
+        ESP_LOGW(TAG, "Gemini cut itself off on its own words; interruptions off for this conversation "
+                      "(echo cancellation isn't working: check the microphone channel layout)");
+    }
     audio_flush_playback();
 }
 
 static void h_turn_complete(void *ctx)
 {
     flush_transcripts();
+    gemini_echo_turn_end(&s_echo_guard);
     s_turn_done = true;                                 // READY once playback has finished
     touch();
     audio_stream_end();                                 // short replies needn't wait to buffer
@@ -432,6 +445,7 @@ esp_err_t gemini_live_start(const gemini_live_config_t *cfg)
     gemini_transcript_reset(&s_transcript);
     s_said[0] = 0;
     s_echo = false;
+    gemini_echo_reset(&s_echo_guard);
     s_state = (gemini_state_t)-1;
     touch();
 

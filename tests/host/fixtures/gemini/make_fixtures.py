@@ -68,6 +68,30 @@ two_tools = [
     ]}, "outputTranscription": {"text": "Battery is fine; Paris is rainy."}, "turnComplete": True}},
 ]
 
-for name, msgs in [("conversation", conversation), ("interruption", interruption), ("two_tools", two_tools)]:
+# The stutter Peter heard (2026-12-10): the speaker leaks into the mics, Gemini hears its
+# own first words, takes them for the user cutting in, stops and starts the answer again.
+# The echo transcript arrives just before "interrupted" in the first cycle and just
+# after it in the second (the order varies on the real service).
+self_interruption = [
+    {"setupComplete": {}},
+    {"serverContent": {"inputTranscription": {"text": "Do I need to poke holes"}}},
+    {"serverContent": {"inputTranscription": {"text": " in a potato before baking?"}}},
+    {"serverContent": {"turnComplete": True}},
+    audio_msg(AUDIO_A, "It's a good idea to"),
+    audio_msg(AUDIO_B, " poke a few holes,"),
+    {"serverContent": {"inputTranscription": {"text": "good idea"}}},
+    {"serverContent": {"interrupted": True}},
+    {"serverContent": {"turnComplete": True}},
+    audio_msg(AUDIO_A, "It's a good idea to"),
+    {"serverContent": {"interrupted": True}},
+    {"serverContent": {"inputTranscription": {"text": "It's a"}}},
+    {"serverContent": {"turnComplete": True}},
+    audio_msg(AUDIO_A, "It's a good idea to"),
+    audio_msg(AUDIO_B, " poke a few holes, so steam can escape."),
+    {"serverContent": {"turnComplete": True}},
+]
+
+for name, msgs in [("conversation", conversation), ("interruption", interruption), ("two_tools", two_tools),
+                   ("self_interruption", self_interruption)]:
     (HERE / f"{name}.jsonl").write_text("".join(json.dumps(m, separators=(",", ":")) + "\n" for m in msgs))
     print(f"wrote {name}.jsonl ({len(msgs)} messages)")

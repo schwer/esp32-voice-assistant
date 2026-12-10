@@ -115,6 +115,33 @@ void gemini_transcript_keep_tail(char *buf, size_t keep);
  */
 bool gemini_looks_like_echo(const char *heard, const char *said);
 
+/**
+ * Self-interruption guard. When the speaker leaks into the mics, Gemini hears its own
+ * first words, takes them for the user cutting in, stops ("interrupted") and starts the
+ * answer again: the reply's beginning repeats. gemini_looks_like_echo needs 3 words in
+ * one turn, and each cut-off cycle is only a word or two long, so it trips too late.
+ * This tracker flags echo as soon as Gemini cuts itself off while the board is playing
+ * and what it heard around that moment (even one word) is something it just said.
+ */
+#define GEMINI_ECHO_HEARD_MAX 256
+typedef struct {
+    char since_reply[GEMINI_ECHO_HEARD_MAX];   // heard since the current reply's audio began
+    char after_cut[GEMINI_ECHO_HEARD_MAX];     // heard since Gemini cut itself off while playing
+    bool replying;                             // a reply's audio is arriving
+    bool armed;                                // cut off while playing: judge what's heard next
+    bool echo;                                 // decided: Gemini hears itself
+} gemini_echo_t;
+
+void gemini_echo_reset(gemini_echo_t *e);
+/** A chunk of reply audio arrived. */
+void gemini_echo_reply_audio(gemini_echo_t *e);
+/** The model's turn ended (turnComplete). */
+void gemini_echo_turn_end(gemini_echo_t *e);
+/** A piece of input transcript; `said` is what Gemini said recently. Returns e->echo. */
+bool gemini_echo_heard(gemini_echo_t *e, const char *text, const char *said);
+/** Gemini stopped talking ("interrupted"); `playing` = the board was still playing. Returns e->echo. */
+bool gemini_echo_interrupted(gemini_echo_t *e, bool playing, const char *said);
+
 /** True if a Gemini error is about the account or key (no credit, quota, billing,
  *  invalid key), so retrying with fewer features can't help. */
 bool gemini_error_is_account(const char *error);
