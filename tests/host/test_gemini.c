@@ -295,6 +295,142 @@ static void replay_interruption(void)
     free(r);
 }
 
+// ---------------------------------------------------------------- self-interruption
+
+/** Drives the echo guard the way gemini_live.c does, with barge-in on. */
+typedef struct {
+    gemini_echo_t guard;
+    char said[GEMINI_TRANSCRIPT_MAX];
+    char heard[GEMINI_TRANSCRIPT_MAX];   // this turn's input transcript (the old 3-word check)
+    bool playing;                        // the board is playing reply audio
+    bool old_check;                      // the 3-word check alone would have caught it
+    int cuts;                            // times Gemini stopped while the board was playing
+    int echo_at_cut;                     // which cut set the echo flag (0 = none)
+    int replies_after_echo;              // replies that still started once echo was known
+} guard_t;
+
+static void g_audio(const int16_t *pcm, size_t n, void *c)
+{
+    (void)pcm; (void)n;
+    guard_t *g = c;
+    if (!g->guard.replying && g->guard.echo) g->replies_after_echo++;
+    gemini_echo_reply_audio(&g->guard);
+    g->playing = true;
+}
+static void g_out(const char *t, void *c)
+{
+    guard_t *g = c;
+    gemini_transcript_append(g->said, t);
+    gemini_transcript_keep_tail(g->said, 600);
+}
+static void g_in(const char *t, void *c)
+{
+    guard_t *g = c;
+    gemini_transcript_append(g->heard, t);
+    if (gemini_looks_like_echo(g->heard, g->said)) g->old_check = true;
+    if (gemini_echo_heard(&g->guard, t, g->said) && !g->echo_at_cut) g->echo_at_cut = g->cuts;
+}
+static void g_interrupted(void *c)
+{
+    guard_t *g = c;
+    if (g->playing) g->cuts++;
+    if (gemini_echo_interrupted(&g->guard, g->playing, g->said) && !g->echo_at_cut) g->echo_at_cut = g->cuts;
+    g->playing = false;                  // audio_flush_playback()
+}
+static void g_turn(void *c)
+{
+    guard_t *g = c;
+    gemini_echo_turn_end(&g->guard);
+    g->heard[0] = 0;
+}
+
+static int replay_guard(const char *file, guard_t *g)
+{
+    gemini_handlers_t h = { NULL, g_audio, g_in, g_out, g_interrupted, g_turn, NULL, NULL, NULL, g };
+    char path[256];
+    snprintf(path, sizeof(path), "fixtures/gemini/%s", file);
+    FILE *f = fopen(path, "r");
+    if (!f) { printf("  cannot open %s\n", path); return -1; }
+    gemini_scratch_t scratch = { 0 };
+    char line[16384];
+    int bad = 0;
+    while (fgets(line, sizeof(line), f)) {
+        if (!gemini_parse_message(line, strlen(line), &h, &scratch)) bad++;
+    }
+    fclose(f);
+    gemini_scratch_free(&scratch);
+    return bad;
+}
+
+static void self_interruption_is_caught_at_the_first_cut(void)
+{
+    // Regression: the start of an answer repeated several times ("Do I need to poke
+    // holes in a potato before baking?"), because Gemini heard itself and kept restarting.
+    guard_t *g = calloc(1, sizeof(guard_t));
+    CHECK(replay_guard("self_interruption.jsonl", g) == 0);
+    CHECK(g->cuts == 2);
+    CHECK(g->guard.echo);
+    CHECK(g->echo_at_cut == 1);          // known at the first cut, so the mic closes for the retry
+    CHECK(!g->old_check);                // the 3-word check alone never noticed
+    free(g);
+}
+
+static void real_interruption_is_not_echo(void)
+{
+    // The user saying "Stop." over Jarvis: not his words, so interruptions stay on.
+    guard_t *g = calloc(1, sizeof(guard_t));
+    CHECK(replay_guard("interruption.jsonl", g) == 0);
+    CHECK(g->cuts == 1);
+    CHECK(!g->guard.echo);
+    free(g);
+}
+
+static void echo_guard_rules(void)
+{
+    const char *said = "It's a good idea to poke a few holes, so steam can escape.";
+    gemini_echo_t e;
+
+    // Transcript after the cut: judged once it arrives.
+    gemini_echo_reset(&e);
+    gemini_echo_reply_audio(&e);
+    CHECK(!gemini_echo_interrupted(&e, true, said));
+    CHECK(gemini_echo_heard(&e, "good", said));
+
+    // Not playing (nothing audible yet, e.g. still buffering): never echo.
+    gemini_echo_reset(&e);
+    gemini_echo_reply_audio(&e);
+    gemini_echo_heard(&e, "good idea", said);
+    CHECK(!gemini_echo_interrupted(&e, false, said));
+    CHECK(!gemini_echo_heard(&e, "good idea", said));
+
+    // The user's question before the reply isn't counted against the reply.
+    gemini_echo_reset(&e);
+    gemini_echo_heard(&e, "poke holes", said);
+    gemini_echo_reply_audio(&e);
+    CHECK(!gemini_echo_interrupted(&e, true, said));
+
+    // Real words after the cut disarm it: later matching words don't count.
+    gemini_echo_reset(&e);
+    gemini_echo_reply_audio(&e);
+    gemini_echo_interrupted(&e, true, said);
+    CHECK(!gemini_echo_heard(&e, "wait what about sweet potatoes", said));
+    CHECK(!gemini_echo_heard(&e, "holes", said));
+
+    // A new reply starts listening afresh; long transcripts stay bounded.
+    gemini_echo_reset(&e);
+    char big[600];
+    memset(big, 'x', sizeof(big) - 1);
+    big[sizeof(big) - 1] = 0;
+    gemini_echo_reply_audio(&e);
+    gemini_echo_heard(&e, big, said);
+    gemini_echo_heard(&e, " good", said);
+    CHECK(strlen(e.since_reply) == GEMINI_ECHO_HEARD_MAX - 1);
+    CHECK(strlen(e.since_reply) >= 5 && strcmp(e.since_reply + strlen(e.since_reply) - 5, " good") == 0);
+    gemini_echo_turn_end(&e);
+    gemini_echo_reply_audio(&e);
+    CHECK(e.since_reply[0] == 0);
+}
+
 static void replay_two_tool_calls_and_multi_part_audio(void)
 {
     rec_t *r = calloc(1, sizeof(rec_t));
@@ -392,6 +528,9 @@ int main(void)
     RUN(text_turn_and_tool_response_shapes);
     RUN(replay_weather_conversation);
     RUN(replay_interruption);
+    RUN(self_interruption_is_caught_at_the_first_cut);
+    RUN(real_interruption_is_not_echo);
+    RUN(echo_guard_rules);
     RUN(replay_two_tool_calls_and_multi_part_audio);
     RUN(odd_and_broken_messages_are_handled);
     RUN(large_audio_chunk_grows_the_buffer);

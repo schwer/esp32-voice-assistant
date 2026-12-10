@@ -293,7 +293,17 @@ static bool contains_word(const char *text, const char *word)
     return false;
 }
 
-bool gemini_looks_like_echo(const char *heard, const char *said)
+static int count_words(const char *text)
+{
+    char w[48];
+    const char *p = text;
+    int n = 0;
+    while (next_word(&p, w, sizeof(w))) n++;
+    return n;
+}
+
+/** At least `min_words` heard, and 70% of them were just said. */
+static bool echo_match(const char *heard, const char *said, int min_words)
 {
     if (!heard || !said || !said[0]) return false;
     char w[48];
@@ -303,7 +313,72 @@ bool gemini_looks_like_echo(const char *heard, const char *said)
         words++;
         if (contains_word(said, w)) found++;
     }
-    return words >= 3 && found * 10 >= words * 7;     // 70% of the heard words were just said
+    return words >= min_words && found * 10 >= words * 7;
+}
+
+bool gemini_looks_like_echo(const char *heard, const char *said)
+{
+    return echo_match(heard, said, 3);
+}
+
+void gemini_echo_reset(gemini_echo_t *e)
+{
+    memset(e, 0, sizeof(*e));
+}
+
+void gemini_echo_reply_audio(gemini_echo_t *e)
+{
+    if (e->replying) return;
+    e->replying = true;                               // a new reply: start listening afresh
+    e->since_reply[0] = 0;
+}
+
+void gemini_echo_turn_end(gemini_echo_t *e)
+{
+    e->replying = false;
+}
+
+static void append_tail(char *buf, const char *text)
+{
+    size_t n = strlen(buf), l = strlen(text);
+    if (l >= GEMINI_ECHO_HEARD_MAX) {                 // keep the newest part of a huge piece
+        text += l - (GEMINI_ECHO_HEARD_MAX - 1);
+        l = GEMINI_ECHO_HEARD_MAX - 1;
+    }
+    if (n + l >= GEMINI_ECHO_HEARD_MAX) {             // drop the oldest characters
+        size_t drop = n + l - (GEMINI_ECHO_HEARD_MAX - 1);
+        memmove(buf, buf + drop, n - drop + 1);
+        n -= drop;
+    }
+    memcpy(buf + n, text, l + 1);
+}
+
+bool gemini_echo_heard(gemini_echo_t *e, const char *text, const char *said)
+{
+    if (!text || e->echo) return e->echo;
+    if (e->replying) append_tail(e->since_reply, text);
+    if (e->armed) {
+        append_tail(e->after_cut, text);
+        if (echo_match(e->after_cut, said, 1)) {
+            e->echo = true;
+        } else if (count_words(e->after_cut) >= 3) {
+            e->armed = false;                         // that was really the user talking
+        }
+    }
+    return e->echo;
+}
+
+bool gemini_echo_interrupted(gemini_echo_t *e, bool playing, const char *said)
+{
+    e->replying = false;
+    if (e->echo || !playing) return e->echo;          // nothing audible: it can't be echo
+    if (echo_match(e->since_reply, said, 1)) {
+        e->echo = true;                               // the words that cut it off were its own
+    } else {
+        e->armed = true;                              // the transcript may still be on its way
+        e->after_cut[0] = 0;
+    }
+    return e->echo;
 }
 
 static bool contains_nocase(const char *hay, const char *needle)

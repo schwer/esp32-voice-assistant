@@ -1,0 +1,16 @@
+{"setupComplete":{}}
+{"serverContent":{"inputTranscription":{"text":"Do I need to poke holes"}}}
+{"serverContent":{"inputTranscription":{"text":" in a potato before baking?"}}}
+{"serverContent":{"turnComplete":true}}
+{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"AADoAxj8/38AgDkwx88BAA=="}}]},"outputTranscription":{"text":"It's a good idea to"}}}
+{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"BQD7/ywB1P4="}}]},"outputTranscription":{"text":" poke a few holes,"}}}
+{"serverContent":{"inputTranscription":{"text":"good idea"}}}
+{"serverContent":{"interrupted":true}}
+{"serverContent":{"turnComplete":true}}
+{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"AADoAxj8/38AgDkwx88BAA=="}}]},"outputTranscription":{"text":"It's a good idea to"}}}
+{"serverContent":{"interrupted":true}}
+{"serverContent":{"inputTranscription":{"text":"It's a"}}}
+{"serverContent":{"turnComplete":true}}
+{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"AADoAxj8/38AgDkwx88BAA=="}}]},"outputTranscription":{"text":"It's a good idea to"}}}
+{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"BQD7/ywB1P4="}}]},"outputTranscription":{"text":" poke a few holes, so steam can escape."}}}
+{"serverContent":{"turnComplete":true}}
